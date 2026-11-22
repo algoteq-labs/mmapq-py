@@ -49,6 +49,16 @@ class MmapOutOfMemoryError(MmapqError):
     """Internal allocation failure (calloc, strdup, etc.). Back off, do not retry hot-loop."""
 
 
+class NotArchivableError(ValueError):
+    """archive_up_to_index on a queue that is not archivable (rc=-2).
+
+    The queue was created with archivable=False; a queue keeps that setting
+    when it is reopened with archivable=True. Subclasses ValueError, the
+    class MMAPQ_EINVAL raises, so ``except ValueError`` still catches it.
+    Added in 0.2.1.
+    """
+
+
 class QueueFileNotFoundError(MmapqError, FileNotFoundError):
     """A queue file or directory does not exist (MMAPQ_ENOENT, -7).
 

@@ -208,7 +208,7 @@ by construction and never drifts independently.
 | Return code | Exception type |
 |---|---:|
 | `MMAPQ_ETIMEDOUT` (-1) | `MmapqError` |
-| `MMAPQ_EINVAL` (-2) | `ValueError` |
+| `MMAPQ_EINVAL` (-2) | `ValueError` (`NotArchivableError`, a `ValueError`, from `archive_up_to_index` on a queue that is not archivable) |
 | `MMAPQ_ECLOSED` (-3) | `QueueClosedError` |
 | `MMAPQ_ECORRUPT` (-4) | `QueueCorruptError` |
 | `MMAPQ_ESCHEMA` (-5) | `SchemaMismatchError` |
@@ -279,6 +279,7 @@ from mmapq import (
     SchemaMismatchError,    # Schema/type mismatch
     QueueExistsError,       # Destination already exists
     QueueFileNotFoundError, # Queue file/directory missing (also FileNotFoundError)
+    NotArchivableError,     # Archiving a queue that is not archivable (also ValueError)
     AppenderIdConflictError,# Appender ID conflict
     MmapOutOfMemoryError,   # Allocation failure
     QueueNotReadyError,     # Metadata not written yet (transient; retry)

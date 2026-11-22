@@ -40,6 +40,7 @@ from ._errors import (
     SchemaMismatchError,
     QueueExistsError,
     QueueFileNotFoundError,
+    NotArchivableError,
     check_rc,
 )
 from .types import (
@@ -103,6 +104,7 @@ __all__ = [
     "SchemaMismatchError",
     "QueueExistsError",
     "QueueFileNotFoundError",
+    "NotArchivableError",
     "AppenderIdConflictError",
     "MmapOutOfMemoryError",
     "ArchivedError",

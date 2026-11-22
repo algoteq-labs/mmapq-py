@@ -32,8 +32,9 @@ def file_names(paths):
 
 def create_single_small_geometry(directory):
     """Create a single-message queue with 32 KiB region/file through the
-    C factory the binding already declares (the public IndexedQueue.create
-    exposes no geometry parameters). Geometry applies only when a queue is
+    C factory the binding already declares (IndexedQueue.create takes the
+    same geometry as keyword arguments; these tests keep the direct factory
+    call they were written with). Geometry applies only when a queue is
     created; on open every participant uses the geometry stored on disk,
     so the test then reopens it through the public API.
 
