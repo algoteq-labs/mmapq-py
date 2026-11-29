@@ -8,7 +8,8 @@ supported CPython (3.10-3.15) for the architecture, nothing else, and every
 wheel
   - is named mmapq-<version>-cp3N-cp3N-<platform>.whl, where <version> is
     src/mmapq/_version.py and <platform> includes manylinux_2_28_<arch> with
-    no manylinux tag newer than 2_28;
+    no manylinux tag newer than 2_28 and no legacy alias (manylinux2014 etc.;
+    pyproject.toml's repair command tags 2_28 only);
   - has a WHEEL file that is not purelib and whose Tag lines match the name;
   - contains the package, both extension modules built for its CPython and
     architecture, _version.py and the LICENSE, and nothing outside mmapq/ and
@@ -152,6 +153,8 @@ def self_test():
         ("wrong METADATA version", {"meta_version": "311"}, False),
         ("missing _cffi .so", {"drop": ("312", "mmapq/_cffi{suffix}")}, False),
         ("tag newer than 2_28", {"plat": ("313", f"manylinux_2_34_{a}")}, False),
+        ("legacy alias tag (manylinux2014)",
+         {"plat": ("313", f"manylinux2014_{a}.manylinux_2_17_{a}.manylinux_2_28_{a}")}, False),
         ("no manylinux_2_28 tag", {"plat": ("313", f"manylinux_2_17_{a}")}, False),
         ("vendored library", {"extra": ("314", "mmapq.libs/libx.so")}, False),
         ("second wheel for one Python", {"dup": "310"}, False),
