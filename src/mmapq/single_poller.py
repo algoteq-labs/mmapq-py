@@ -88,15 +88,46 @@ class IndexedPoller:
             self._current_handler = None
 
     def move_to_index(self, index: int) -> bool:
+        """Move the cursor to ``index``; return whether it moved.
+
+        ``True`` if ``start_index() <= index <= last committed index + 1``
+        (one past the end is valid: the next poll waits for that message).
+        ``False`` if ``index`` is archived (below ``start_index()``), further
+        ahead than one past the end, or outside ``[0, 2**56 - 1]``. On
+        ``False`` the cursor does not move. A mapping timeout is not
+        reported: the header read treats a slot it cannot map as unwritten,
+        so the call returns ``False`` (except for ``index == start_index()``,
+        which needs no read). Raises ``QueueClosedError`` if the poller is
+        closed.
+        """
         return bool(lib.mmapq_indexed_poller_move_to_index(require_open(self._inner), index))
 
     def move_to_end(self) -> bool:
+        """Move the cursor to one past the last committed message.
+
+        After this, ``poll()`` returns ``PollResult.END_OF_STREAM`` until a
+        new message is committed. Returns ``True``. A mapping timeout is not
+        reported and can stop it short of the true end (see
+        ``move_to_index``). Raises ``QueueClosedError`` if the poller is
+        closed.
+        """
         return bool(lib.mmapq_indexed_poller_move_to_end(require_open(self._inner)))
 
     def move_to_last(self) -> bool:
+        """Move the cursor to the last committed message.
+
+        Returns ``True`` if one exists, ``False`` if the queue is empty (the
+        cursor does not move). A mapping timeout is not reported (see
+        ``move_to_index``). Raises ``QueueClosedError`` if the poller is
+        closed.
+        """
         return bool(lib.mmapq_indexed_poller_move_to_last(require_open(self._inner)))
 
     def move_to_start(self) -> bool:
+        """Move the cursor to the earliest unarchived message,
+        ``start_index()``. Returns ``True``. Raises ``QueueClosedError`` if
+        the poller is closed.
+        """
         return bool(lib.mmapq_indexed_poller_move_to_start(require_open(self._inner)))
 
     def current_index(self) -> int:
@@ -115,9 +146,20 @@ class IndexedPoller:
         return lib.mmapq_indexed_poller_current_index(require_open(self._inner))
 
     def start_index(self) -> int:
+        """The lowest readable index: messages below it are archived.
+
+        It is 0 for a new queue, can be non-zero from creation (a
+        ``start_index`` argument, or a preserving transfer), and on an
+        archivable queue it rises as archiving passes messages. Raises
+        ``QueueClosedError`` if the poller is closed.
+        """
         return lib.mmapq_indexed_poller_start_index(require_open(self._inner))
 
     def exists(self, index: int) -> bool:
+        """Whether a committed message exists at ``index`` (``False``
+        outside ``[0, 2**56 - 1]``). Does not move the cursor. Raises
+        ``QueueClosedError`` if the poller is closed.
+        """
         return bool(lib.mmapq_indexed_poller_exists(require_open(self._inner), index))
 
     def close(self):

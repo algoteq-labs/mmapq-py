@@ -141,11 +141,14 @@ record being written when the crash happened keeps its full length, but its
 data may be partly written, and the library cannot tell it from a complete
 record. Validate each uncommitted record with your own check (a sequence
 number or checksum in the payload) before committing it. A record that is
-not committed is never removed, so it reappears in every later walk. On a
-batch lane, `join_completed_open_batch()` reports — once — the batch the
-rejoin completed after a crash; it reappears in later walks unreported.
-The contract and both recipes are in `doc/guide/05-crash-and-restart.md`
-in the mmapq repository.
+not committed is never removed, so it reappears in every later walk. The
+queue only provides the walk: a rejoin never commits anything, and what to
+commit, skip or append again is your code's decision. On a batch lane,
+`join_completed_open_batch()` reports — once — the batch the rejoin
+completed to staged (not committed) after a crash; it reappears in later
+walks unreported. The contract is in `doc/guide/05-crash-and-restart.md`
+and an example of a strictly ordered writer's restart at the end of
+`doc/guide/04-resequenced-commits.md`, both in the mmapq repository.
 
 ```python
 from mmapq import IndexedQueue
@@ -395,10 +398,15 @@ appender (see `create` above); an archiving process can check
 `QueueNotReadyError` or `MmapqError` until the queue's first appender has
 written its files — retry on the same archiver:
 
+Files are reclaimed whole, so freed space comes in `max_file_size` steps:
+with the default 1 GiB files a lane frees nothing until it has written more
+than 1 GiB. The example sizes them small so that reclaiming is visible:
+
 ```python
 from mmapq import IndexedArchiver, IndexedQueue
 
-q = IndexedQueue.create("./data", "arch_q", archivable=True)
+q = IndexedQueue.create("./data", "arch_q", archivable=True,
+                        region_size=64 * 1024, max_file_size=1024 * 1024)
 # ... produce messages ...
 
 arch = IndexedArchiver.create("./data", "arch_q")
@@ -411,16 +419,17 @@ The rest of the contract is in chapter 6 of the mmapq repository's guide
 (`doc/guide/06-archiving-and-reclamation.md`): a snapshot is identified by
 the next index to apply; archive only after the snapshot is durable; on
 start and on `PollResult.ARCHIVED` — which holds the cursor — read
-`start_index()`, load that snapshot and `move_to_index()` to it. Files are
-reclaimed whole, so freed space comes in `max_file_size` steps: with the
-default 1 GiB files a lane frees nothing until it has written more than
-1 GiB. Size `max_file_size` to the retention you want.
+`start_index()` as S, `move_to_index(S)` (retry from reading
+`start_index()` if it returns `False`), then load snapshot S. Size
+`max_file_size` to the retention you want. Chapter 6 also has the
+snapshotter and consumer loop written out in Python.
 
 ### Transfer (export/import/copy)
 
 For a replica on the same host, copy (`copy_queue`, `copy_batch_queue`;
-`preserve=True` keeps the index space and appender IDs). For a portable
-file to store or move, export and import.
+`preserve=True` keeps the source's index space, so a reader of the copy
+sees the same indices; appender IDs are copied unchanged unless you pass a
+`mapper`). For a portable file to store or move, export and import.
 
 The library provides 10 transfer functions across single-message and batch
 queues:

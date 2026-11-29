@@ -233,11 +233,11 @@ class IndexedBatchAppender:
         """Report whether the join completed a trailing open batch to staged.
 
         Returns the completed batch's offset once per join-completion event
-        (read-and-clear), None otherwise. The batch was completed by the
-        queue, not the app: it may lack messages the app intended. As for
-        every batch after a crash, its count and message lengths are
-        complete but message data may be partly written; validate before
-        committing.
+        (read-and-clear), None otherwise. The batch was completed to staged
+        by the queue, not by the app, and is not committed: a rejoin never
+        commits. It may lack messages the app intended. As for every batch
+        after a crash, its count and message lengths are complete but
+        message data may be partly written; validate before committing.
         """
         out = ffi.new("int64_t *")
         rc = lib.mmapq_indexed_batch_appender_join_completed_open_batch(

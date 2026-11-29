@@ -315,13 +315,17 @@ def copy_queue(src_dir: str, src_name: str,
                preserve: bool = False,
                mapper: Optional[Callable[[int], int]] = None,
                on_conflict: ConflictBehavior = ConflictBehavior.AUTO) -> int:
-    """
+    """Copy entries from one queue to another.
+
+    ``preserve=True`` keeps the source's index space: the copy starts at
+    the source's first index, so every entry keeps its index and a reader of
+    the copy sees the same indices. ``preserve=False`` numbers the copy from
+    0 (the same thing when the source starts at 0). Each entry's appender
+    ID is passed through ``mapper``; with ``mapper=None`` the IDs are copied
+    unchanged.
+
     If the mapper raises, the transfer stops and re-raises the original
     exception after cleanup. Earlier committed entries may remain.
-
-    Copy entries from one queue to another.
-
-    Each entry's appender ID is passed through the mapper.
 
     Raises:
         QueueExistsError: destination exists and allow_append=False.
@@ -357,13 +361,17 @@ def copy_batch_queue(src_dir: str, src_name: str,
                      preserve: bool = False,
                      mapper: Optional[Callable[[int], int]] = None,
                      on_conflict: ConflictBehavior = ConflictBehavior.AUTO) -> int:
-    """
+    """Copy batches from one batch queue to another.
+
+    ``preserve=True`` keeps the source's index space: the copy starts at
+    the source's first index, so every batch keeps its index and a reader of
+    the copy sees the same indices. ``preserve=False`` numbers the copy from
+    0 (the same thing when the source starts at 0). Each batch's appender
+    ID is passed through ``mapper``; with ``mapper=None`` the IDs are copied
+    unchanged.
+
     If the mapper raises, the transfer stops and re-raises the original
-    exception after cleanup. Earlier committed entries may remain.
-
-    Copy batches from one batch queue to another.
-
-    Each batch's appender ID is passed through the mapper.
+    exception after cleanup. Earlier committed batches may remain.
 
     Raises:
         QueueExistsError: destination exists and allow_append=False.
