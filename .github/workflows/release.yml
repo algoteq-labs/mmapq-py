@@ -105,10 +105,64 @@ jobs:
           name: sdist
           path: ${{ runner.temp }}/dist
 
+  wheels:
+    name: Build and check the wheels${{ matrix.suffix }}
+    needs: build
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x86_64, suffix: '', timeout: 45 }
+          - { runner: ubuntu-24.04-arm, arch: aarch64, suffix: ' [arm64]', timeout: 90 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout }}
+    steps:
+      - name: Checkout mmapq-py (committed gitlink)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Platform
+        run: test "$(uname -m)" = "${{ matrix.arch }}"
+      - name: Install Python toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 python3-venv
+      - name: Rewrite the version for a TestPyPI rehearsal (dispatch only)
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          v=$(python3 -I -c 'import re,sys; print(re.search(r"__version__ = \"([^\"]+)\"", open("src/mmapq/_version.py").read()).group(1))')
+          base=$(printf '%s' "$v" | sed -E 's/\.dev[0-9]+$//')
+          sed -i -E "s/^(__version__ = \")[^\"]+(\")$/\1${base}.dev${RUN_ID}\2/" src/mmapq/_version.py
+          cat src/mmapq/_version.py
+        env:
+          RUN_ID: ${{ github.run_id }}
+      - name: Version matches the sdist job
+        shell: bash
+        run: |
+          set -euo pipefail
+          v=$(python3 -I -c 'import re,sys; print(re.search(r"__version__ = \"([^\"]+)\"", open("src/mmapq/_version.py").read()).group(1))')
+          [ "$v" = "${{ needs.build.outputs.version }}" ] || { echo "wheel version $v != sdist version ${{ needs.build.outputs.version }}"; exit 1; }
+      - name: Build the wheels (cibuildwheel, manylinux_2_28)
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cw"
+          "$RUNNER_TEMP/cw/bin/pip" install "cibuildwheel==4.3.5"
+          "$RUNNER_TEMP/cw/bin/cibuildwheel" --output-dir "$RUNNER_TEMP/wheelhouse" .
+      - name: Check the wheels
+        run: python3 -I scripts/check_wheels.py "$RUNNER_TEMP/wheelhouse" "${{ matrix.arch }}" .
+      - name: Upload the wheels
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheels-${{ matrix.arch }}
+          path: ${{ runner.temp }}/wheelhouse
+
   testpypi:
     name: Publish to TestPyPI
     if: github.event_name == 'workflow_dispatch'
-    needs: build
+    needs: [build, wheels]
     environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -120,6 +174,21 @@ jobs:
         with:
           name: sdist
           path: dist
+      - name: Download the wheels
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
+      - name: Check the upload set (1 sdist + 12 wheels, one version)
+        shell: bash
+        run: |
+          set -euo pipefail
+          V="${{ needs.build.outputs.version }}"
+          ls -1 dist
+          [ "$(ls dist | wc -l)" -eq 13 ] || { echo "guard: expected 13 files in dist"; exit 1; }
+          [ -f "dist/mmapq-${V}.tar.gz" ] || { echo "guard: no mmapq-${V}.tar.gz"; exit 1; }
+          [ "$(ls dist | grep -c "^mmapq-${V}-cp3[0-9]*-cp3[0-9]*-.*manylinux_2_28_\(x86_64\|aarch64\)\.whl$")" -eq 12 ] || { echo "guard: expected 12 mmapq-${V} wheels"; exit 1; }
       - name: Upload to TestPyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
@@ -128,7 +197,7 @@ jobs:
   pypi:
     name: Publish to PyPI
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, wheels]
     environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -147,19 +216,26 @@ jobs:
         with:
           name: sdist
           path: dist
-      - name: Check the sdist file name matches the tag
+      - name: Download the wheels
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
+      - name: Check every file name matches the tag (1 sdist + 12 wheels)
         shell: bash
         run: |
           set -euo pipefail
           V="${GITHUB_REF_NAME#v}"
-          PKG=$(ls dist | sed -n 's/^mmapq-\(.*\)\.tar\.gz$/\1/p')
-          [ -n "$PKG" ] || { echo "guard: no mmapq-<v>.tar.gz in dist: $(ls dist)"; exit 1; }
-          [ "$PKG" = "$V" ] || { echo "guard: package $PKG != tag $V"; exit 1; }
+          ls -1 dist
+          [ "$(ls dist | wc -l)" -eq 13 ] || { echo "guard: expected 13 files in dist"; exit 1; }
+          [ -f "dist/mmapq-${V}.tar.gz" ] || { echo "guard: no mmapq-${V}.tar.gz (tag $V)"; exit 1; }
+          [ "$(ls dist | grep -c "^mmapq-${V}-cp3[0-9]*-cp3[0-9]*-.*manylinux_2_28_\(x86_64\|aarch64\)\.whl$")" -eq 12 ] || { echo "guard: expected 12 mmapq-${V} wheels (tag $V)"; exit 1; }
       - name: Upload to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   registry-smoke:
-    name: Smoke-test the published package
+    name: Smoke-test the published sdist
     needs: [build, testpypi, pypi]
     if: ${{ !cancelled() && (needs.testpypi.result == 'success' || needs.pypi.result == 'success') }}
     runs-on: ubuntu-24.04
@@ -185,7 +261,7 @@ jobs:
           fi
           python3 -m venv "$RUNNER_TEMP/v"
           for i in $(seq 1 10); do
-              if "$RUNNER_TEMP/v/bin/pip" install --no-cache-dir ${INDEX[@]+"${INDEX[@]}"} "mmapq==${V}"; then
+              if "$RUNNER_TEMP/v/bin/pip" install --no-cache-dir --no-binary mmapq ${INDEX[@]+"${INDEX[@]}"} "mmapq==${V}"; then
                   break
               fi
               if [ "$i" -eq 10 ]; then
@@ -196,3 +272,39 @@ jobs:
           done
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/v/bin/python" -I "$GITHUB_WORKSPACE/scripts/smoke_installed.py" "$V"
+
+  registry-smoke-wheel:
+    name: Smoke-test the published wheel, no C compiler${{ matrix.suffix }}
+    needs: [build, testpypi, pypi]
+    if: ${{ !cancelled() && (needs.testpypi.result == 'success' || needs.pypi.result == 'success') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x86_64, suffix: '' }
+          - { runner: ubuntu-24.04-arm, arch: aarch64, suffix: ' [arm64]' }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout mmapq-py (smoke script only)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Install the wheel from the registry in an image with no C compiler and smoke-test
+        shell: bash
+        run: |
+          set -euo pipefail
+          INDEX=""
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+              INDEX="--index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/"
+          fi
+          docker run --rm -e V="${{ needs.build.outputs.version }}" -e INDEX="$INDEX" \
+            -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" python:3.13-slim sh -euc '
+              if command -v cc || command -v gcc; then echo "image has a C compiler"; exit 1; fi
+              python -m venv /tmp/v
+              i=1
+              until /tmp/v/bin/pip install --no-cache-dir --only-binary :all: $INDEX "mmapq==$V"; do
+                if [ "$i" -eq 10 ]; then echo "registry-smoke: no mmapq==$V wheel after 10 tries"; exit 1; fi
+                i=$((i+1)); sleep 30
+              done
+              cd /tmp && /tmp/v/bin/python -I /scripts/smoke_installed.py "$V"'

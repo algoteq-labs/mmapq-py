@@ -70,7 +70,9 @@ class TestSingleMessageRecovery(unittest.TestCase):
                 sys.stdout.flush()
                 os._exit(2)
 
-        p = multiprocessing.Process(target=child_guarded)
+        # Explicit "fork": Python 3.14 made forkserver the Linux default, which
+        # cannot pickle these local functions.
+        p = multiprocessing.get_context("fork").Process(target=child_guarded)
         p.start()
         p.join(60)
         if p.exitcode is None:

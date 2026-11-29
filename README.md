@@ -240,11 +240,15 @@ cd mmapq-py
 pip install -e .        # builds the cffi extension against the C sources
 ```
 
-Both installs compile the C extension (0.2.0 publishes a source package
-only), so they need a C compiler. pip uses the compiler your Python was
-built with; if the build fails because that compiler is not installed —
-for example `error: [Errno 2] No such file or directory: 'clang'` — name
-one that is: `CC=gcc pip install mmapq` (or `CC=gcc pip install -e .`).
+`pip install mmapq` installs a prebuilt wheel on Linux x86-64 and ARM64
+with CPython 3.10–3.15 and glibc 2.28 or newer (for example Ubuntu 20.04,
+Debian 10, RHEL 8 and later); no compiler is needed. Elsewhere — an older
+glibc, musl (Alpine), another Python version — pip builds the source
+package instead, and so does `pip install -e .`. A source build needs a C
+compiler. pip uses the compiler your Python was built with; if the build
+fails because that compiler is not installed — for example
+`error: [Errno 2] No such file or directory: 'clang'` — name one that is:
+`CC=gcc pip install mmapq` (or `CC=gcc pip install -e .`).
 
 ## API
 

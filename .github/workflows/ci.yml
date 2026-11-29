@@ -67,8 +67,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: ubuntu-24.04, arch: x86_64, suffix: '', timeout: 20 }
-          - { runner: ubuntu-24.04-arm, arch: aarch64, suffix: ' [arm64]', timeout: 40 }
+          - { runner: ubuntu-24.04, arch: x86_64, suffix: '', timeout: 45 }
+          - { runner: ubuntu-24.04-arm, arch: aarch64, suffix: ' [arm64]', timeout: 90 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     steps:
@@ -123,3 +123,24 @@ jobs:
           cd "$RUNNER_TEMP" && CC=gcc-14 "$RUNNER_TEMP/v3/bin/pip" install -v --no-cache-dir "$RUNNER_TEMP"/dist/mmapq-*.tar.gz 2>&1 | tee "$RUNNER_TEMP/gcc14.log"
           grep -qE 'gcc-14 .*_cffi\.c' "$RUNNER_TEMP/gcc14.log" || { echo "the extension was not compiled with gcc-14"; exit 1; }
           "$RUNNER_TEMP/v3/bin/python" -I "$GITHUB_WORKSPACE/scripts/smoke_installed.py" "$v"
+      # Wheels (this job keeps its required-check name). cibuildwheel builds this
+      # runner's architecture in the manylinux_2_28 image and runs the full test
+      # suite against each installed wheel; config in pyproject.toml.
+      - name: Build the wheels (cibuildwheel, manylinux_2_28)
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cw"
+          "$RUNNER_TEMP/cw/bin/pip" install "cibuildwheel==4.3.5"
+          "$RUNNER_TEMP/cw/bin/cibuildwheel" --output-dir "$RUNNER_TEMP/wheelhouse" .
+      - name: Check the wheels
+        run: python3 -I scripts/check_wheels.py "$RUNNER_TEMP/wheelhouse" "${{ matrix.arch }}" .
+      - name: Install a wheel where no C compiler exists and smoke-test
+        shell: bash
+        run: |
+          v=$(python3 -I -c 'import re,sys; print(re.search(r"__version__ = \"([^\"]+)\"", open("src/mmapq/_version.py").read()).group(1))')
+          docker run --rm -e V="$v" -v "$RUNNER_TEMP/wheelhouse:/wheels:ro" -v "$GITHUB_WORKSPACE/scripts:/scripts:ro" \
+            python:3.13-slim sh -euc '
+              if command -v cc || command -v gcc; then echo "image has a C compiler"; exit 1; fi
+              python -m venv /tmp/v
+              cd /tmp && /tmp/v/bin/pip install --only-binary :all: --find-links /wheels "mmapq==$V"
+              /tmp/v/bin/python -I /scripts/smoke_installed.py "$V"'

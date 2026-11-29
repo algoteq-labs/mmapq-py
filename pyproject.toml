@@ -23,6 +23,8 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: System :: Distributed Computing",
 ]
 dependencies = ["cffi>=1.17.1"]
@@ -44,3 +46,14 @@ python_files = ["test_*.py"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+
+# Wheels: CPython 3.10-3.15 on manylinux_2_28 (glibc 2.28+), x86-64 and aarch64,
+# each architecture built on its own runner. Not built: free-threaded CPython
+# (the extensions are not declared safe without the GIL) and musllinux.
+# test-command runs the full suite against each installed wheel, on its own Python.
+[tool.cibuildwheel]
+build = "cp310-* cp311-* cp312-* cp313-* cp314-* cp315-*"
+skip = "*-musllinux_*"
+manylinux-x86_64-image = "manylinux_2_28"
+manylinux-aarch64-image = "manylinux_2_28"
+test-command = "python -m unittest discover -s {project}/tests"
