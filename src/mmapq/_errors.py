@@ -85,6 +85,55 @@ class ArchivedError(MmapqError, LookupError):
         self.index = index
 
 
+class ArchiveOpenError(ValueError):
+    """archive_up_to_index could not open the queue (added in 0.2.1).
+
+    Never raised itself: each ArchiveOpen* class below subclasses it and the
+    class the same code raises everywhere else. Before 0.2.1 the C call
+    returned MMAPQ_EINVAL for these cases, which raised ValueError; the
+    ValueError base keeps ``except ValueError`` catching them, and the other
+    base gives the cause. ``except ArchiveOpenError`` catches all of them.
+    """
+
+
+class ArchiveOpenFailedError(MmapqError, ArchiveOpenError):
+    """The queue could not be opened for archiving: MMAPQ_ETIMEDOUT (-1,
+    retryable on the same archiver) or MMAPQ_EIO (-10)."""
+
+
+class ArchiveOpenOutOfMemoryError(MmapOutOfMemoryError, ArchiveOpenError):
+    """An allocation failed while opening the queue for archiving
+    (MMAPQ_ENOMEM, -9). Retryable on the same archiver."""
+
+
+class ArchiveOpenCorruptError(QueueCorruptError, ArchiveOpenError):
+    """The queue's metadata is corrupt (MMAPQ_ECORRUPT, -4)."""
+
+
+class ArchiveOpenSchemaMismatchError(SchemaMismatchError, ArchiveOpenError):
+    """The queue's schema or type does not match (MMAPQ_ESCHEMA, -5)."""
+
+
+class ArchiveOpenNotFoundError(QueueFileNotFoundError, ArchiveOpenError):
+    """The queue is not created yet: no queue directory or no meta file
+    (MMAPQ_ENOENT, -7). Retryable on the same archiver."""
+
+
+class ArchiveOpenNotReadyError(QueueNotReadyError, ArchiveOpenError):
+    """The queue's metadata is not fully written yet (MMAPQ_ENOTREADY, -11).
+    Retryable on the same archiver."""
+
+
+_ARCHIVE_OPEN_ERRORS = {
+    -1: ArchiveOpenFailedError,
+    -10: ArchiveOpenFailedError,
+    -9: ArchiveOpenOutOfMemoryError,
+    -4: ArchiveOpenCorruptError,
+    -5: ArchiveOpenSchemaMismatchError,
+    -7: ArchiveOpenNotFoundError,
+    -11: ArchiveOpenNotReadyError,
+}
+
 
 _RC_ERRORS = {
     -12: MmapqError,
@@ -120,4 +169,14 @@ def check_rc(rc: int, label: str = "operation") -> int:
     if rc >= 0:
         return rc
     exc = _RC_ERRORS.get(rc, MmapqError)
+    raise exc(f"{label}: {_c_message(rc)} (rc={rc})")
+
+
+def raise_archive_open(rc: int, label: str) -> None:
+    """Raise the ArchiveOpen* class for a failed queue open (rc < 0).
+
+    A code with no ArchiveOpen* class (none is expected) raises
+    ArchiveOpenFailedError, so it is still a ValueError.
+    """
+    exc = _ARCHIVE_OPEN_ERRORS.get(rc, ArchiveOpenFailedError)
     raise exc(f"{label}: {_c_message(rc)} (rc={rc})")

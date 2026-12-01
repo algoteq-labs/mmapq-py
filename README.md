@@ -222,6 +222,14 @@ by construction and never drifts independently.
 | `MMAPQ_EIO` (-10) | `MmapqError` (permission, path or filesystem problem — fix the cause) |
 | `MMAPQ_ENOTREADY` (-11) | `QueueNotReadyError` |
 
+`archive_up_to_index` raises an `ArchiveOpenError` subclass when it cannot
+open the queue (for example before the queue is created). Each is also the
+class in the table above and a `ValueError` (the call raised `ValueError`
+for these cases before 0.2.1): `ArchiveOpenFailedError` (-1, -10),
+`ArchiveOpenOutOfMemoryError` (-9), `ArchiveOpenCorruptError` (-4),
+`ArchiveOpenSchemaMismatchError` (-5), `ArchiveOpenNotFoundError` (-7),
+`ArchiveOpenNotReadyError` (-11).
+
 ## Installation
 
 ```bash
@@ -287,6 +295,9 @@ from mmapq import (
     QueueExistsError,       # Destination already exists
     QueueFileNotFoundError, # Queue file/directory missing (also FileNotFoundError)
     NotArchivableError,     # Archiving a queue that is not archivable (also ValueError)
+    ArchiveOpenError,       # archive_up_to_index could not open the queue (also ValueError)
+    ArchiveOpenFailedError, ArchiveOpenOutOfMemoryError, ArchiveOpenCorruptError,
+    ArchiveOpenSchemaMismatchError, ArchiveOpenNotFoundError, ArchiveOpenNotReadyError,
     AppenderIdConflictError,# Appender ID conflict
     MmapOutOfMemoryError,   # Allocation failure
     QueueNotReadyError,     # Metadata not written yet (transient; retry)

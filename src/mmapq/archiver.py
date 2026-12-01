@@ -6,7 +6,7 @@ import weakref
 
 from . import _cffi as _cffi_mod
 from ._cdata import require_cdata, require_open
-from ._errors import MmapqError, NotArchivableError, check_rc
+from ._errors import NotArchivableError, check_rc, raise_archive_open
 
 ffi = _cffi_mod.ffi
 lib = _cffi_mod.lib
@@ -22,23 +22,37 @@ _NOT_ARCHIVABLE = ("archive_up_to_index: the queue is not archivable — it was 
                    "reopened with archivable=True (rc=-2)")
 
 
-def _raise_if_not_archivable(archiver, rc: int, index: int) -> None:
-    """Replace C's generic EINVAL text when the cause is a non-archivable queue.
+_INDEX_MAX = (1 << 56) - 1
 
-    C returns MMAPQ_EINVAL (-2) both for an out-of-range index and for a
-    queue created non-archivable; check_rc would raise ValueError with the
-    generic "invalid argument" text for both. NotArchivableError subclasses
-    ValueError, so an ``except ValueError`` is unaffected. If the
-    archivable flag cannot be read now, the generic error stands.
+
+def _archive_up_to_index(inner, checked_fn, archive_fn, index) -> None:
+    """Shared body of both archivers' archive_up_to_index.
+
+    C returns MMAPQ_EINVAL (-2) for an out-of-range index and for a
+    non-archivable queue, and since 0.2.1 the open's own code when the
+    queue cannot be opened. archivable_checked runs the same open first:
+    the meta stays cached once open, so a failure there is exactly the
+    open failure and raises an ArchiveOpen* class (also a ValueError, as
+    the EINVAL it replaces), while a failure of the archive call itself
+    raises the usual class. An out-of-range index goes straight to C, so
+    it is reported first, as before. NotArchivableError replaces C's
+    generic EINVAL text when the queue is not archivable.
     """
-    if rc != -2 or not (0 <= index <= (1 << 56) - 1):
-        return
     try:
-        archivable = archiver.archivable()
-    except MmapqError:
-        return
-    if not archivable:
+        in_range = 0 <= index <= _INDEX_MAX
+    except TypeError:
+        in_range = False
+    archivable = None
+    if in_range:
+        out = ffi.new("int *")
+        rc = checked_fn(inner, out)
+        if rc < 0:
+            raise_archive_open(rc, "archive_up_to_index")
+        archivable = bool(out[0])
+    rc = archive_fn(inner, index)
+    if rc == -2 and archivable is False:
         raise NotArchivableError(_NOT_ARCHIVABLE)
+    check_rc(rc, "archive_up_to_index")
 
 
 class IndexedArchiver:
@@ -84,7 +98,8 @@ class IndexedArchiver:
         Raises while the queue's metadata is not determinable yet; the
         call is retryable on this same archiver — do not recreate it. The
         retryable exceptions are FileNotFoundError (MMAPQ_ENOENT),
-        QueueNotReadyError (MMAPQ_ENOTREADY) and MmapqError (MMAPQ_ETIMEDOUT);
+        QueueNotReadyError (MMAPQ_ENOTREADY), MmapqError (MMAPQ_ETIMEDOUT) and
+        MmapOutOfMemoryError (MMAPQ_ENOMEM);
         every other failure is terminal and raises the matching exception
         via check_rc.
         """
@@ -99,11 +114,13 @@ class IndexedArchiver:
 
         Advances start_index so that entries below it are inaccessible.
         Raises NotArchivableError (a ValueError) if the queue is not
-        archivable, ValueError if index is out of range.
+        archivable, ValueError if index is out of range, and an
+        ArchiveOpenError subclass (also a ValueError) if the queue cannot
+        be opened — e.g. ArchiveOpenNotFoundError before it is created.
         """
-        rc = lib.mmapq_indexed_archiver_archive_up_to_index(require_open(self._inner), index)
-        _raise_if_not_archivable(self, rc, index)
-        check_rc(rc, "archive_up_to_index")
+        _archive_up_to_index(require_open(self._inner),
+                             lib.mmapq_indexed_archiver_archivable_checked,
+                             lib.mmapq_indexed_archiver_archive_up_to_index, index)
 
     def archivable_files(self) -> list[str]:
         """Return paths to files fully covered by the archive boundary.
@@ -212,7 +229,8 @@ class IndexedBatchArchiver:
         Raises while the queue's metadata is not determinable yet; the
         call is retryable on this same archiver — do not recreate it. The
         retryable exceptions are FileNotFoundError (MMAPQ_ENOENT),
-        QueueNotReadyError (MMAPQ_ENOTREADY) and MmapqError (MMAPQ_ETIMEDOUT);
+        QueueNotReadyError (MMAPQ_ENOTREADY), MmapqError (MMAPQ_ETIMEDOUT) and
+        MmapOutOfMemoryError (MMAPQ_ENOMEM);
         every other failure is terminal and raises the matching exception
         via check_rc.
         """
@@ -226,11 +244,13 @@ class IndexedBatchArchiver:
         """Archive all batches up to (but not including) the given index.
 
         Raises NotArchivableError (a ValueError) if the queue is not
-        archivable, ValueError if index is out of range.
+        archivable, ValueError if index is out of range, and an
+        ArchiveOpenError subclass (also a ValueError) if the queue cannot
+        be opened — e.g. ArchiveOpenNotFoundError before it is created.
         """
-        rc = lib.mmapq_indexed_batch_archiver_archive_up_to_index(require_open(self._inner), index)
-        _raise_if_not_archivable(self, rc, index)
-        check_rc(rc, "archive_up_to_index")
+        _archive_up_to_index(require_open(self._inner),
+                             lib.mmapq_indexed_batch_archiver_archivable_checked,
+                             lib.mmapq_indexed_batch_archiver_archive_up_to_index, index)
 
     def archivable_files(self) -> list[str]:
         """Return paths to files fully covered by the archive boundary (the complete listing)."""
