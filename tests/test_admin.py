@@ -5,6 +5,7 @@ with an uncommitted message and is killed with SIGKILL. Its ID stays taken
 (AppenderIdConflictError) until release_dead_appender_id releases it; then
 the same ID rejoins, finds the uncommitted message, and commits it.
 """
+import datetime
 import errno
 import io
 import os
@@ -147,6 +148,22 @@ class TestAdmin(unittest.TestCase):
         # Kept out of `import mmapq`'s names on purpose: releasing an ID is an
         # operator action, reached as mmapq.admin.
         self.assertNotIn("release_dead_appender_id", mmapq.__all__)
+
+    def test_mtime_outside_datetime_range(self):
+        # A filesystem with wide timestamps can hold a time datetime cannot
+        # (after 9999 or before year 1). The API reports None; the command
+        # prints what the C tool prints (gmtime + strftime, else
+        # "unrepresentable") instead of failing.
+        from mmapq.admin import _format_mtime, _mtime_datetime
+        self.assertEqual(_mtime_datetime(1733270400),
+                         datetime.datetime(2024, 12, 4, tzinfo=datetime.timezone.utc))
+        for seconds in (253402300800, 10**12, -62135596801, 2**63 - 1, -2**63):
+            self.assertIsNone(_mtime_datetime(seconds))
+        self.assertEqual(_format_mtime(1733270400), "2024-12-04T00:00:00Z")
+        self.assertEqual(_format_mtime(253402300800), "10000-01-01T00:00:00Z")
+        self.assertEqual(_format_mtime(10**12), "33658-09-27T01:46:40Z")
+        self.assertEqual(_format_mtime(2**63 - 1), "unrepresentable")
+        self.assertEqual(_format_mtime(-2**63), "unrepresentable")
 
 
 if __name__ == "__main__":

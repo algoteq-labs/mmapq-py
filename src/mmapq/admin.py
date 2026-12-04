@@ -35,6 +35,7 @@ Example::
 import datetime
 import os
 import sys
+import time
 from dataclasses import dataclass
 from typing import List, Optional
 
@@ -76,7 +77,9 @@ class AppenderIdFacts:
     payload_bytes: int
     """Total size in bytes of the lane's payload files."""
     latest_mtime: Optional[datetime.datetime]
-    """Latest modification time of the lane's files (UTC), or None."""
+    """Latest modification time of the lane's files (UTC), or None — also None
+    when the time is outside what ``datetime`` can hold (before year 1 or
+    after 9999, possible only on a filesystem with wide timestamps)."""
 
 
 class AppenderIdReleaseError(OSError):
@@ -106,6 +109,36 @@ def _c_text(value, what: str) -> bytes:
     return data
 
 
+def _mtime_datetime(seconds: int) -> Optional[datetime.datetime]:
+    """UTC datetime for a file time, or None if datetime cannot hold it."""
+    try:
+        return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc)
+    except (OverflowError, ValueError, OSError):
+        return None
+
+
+def _format_mtime(seconds: int) -> str:
+    """The C tool's rendering of a file time: gmtime + strftime, and
+    "unrepresentable" where gmtime cannot convert it."""
+    try:
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
+    except (OverflowError, ValueError, OSError):
+        return "unrepresentable"
+
+
+def _inspect_raw(directory, queue: str):
+    facts = ffi.new("MmapqAppenderIdFacts[]", APPENDER_ID_COUNT)
+    error = lib.mmapq_appender_id_admin_inspect(
+        _c_text(directory, "directory"), _c_text(queue, "queue name"), facts)
+    if error != 0:
+        raise OSError(error, os.strerror(error))
+    # Plain values, copied out while `facts` is alive:
+    # (id, taken, has_meta, payload_files, payload_bytes, mtime seconds or None)
+    return [(i, bool(f.taken), bool(f.has_meta), int(f.payload_files), int(f.payload_bytes),
+             int(f.latest_mtime) if f.has_mtime else None)
+            for i, f in ((i, facts[i]) for i in range(APPENDER_ID_COUNT))]
+
+
 def inspect_appender_ids(directory, queue: str) -> List[AppenderIdFacts]:
     """List what is on disk for every appender ID of a queue.
 
@@ -117,22 +150,11 @@ def inspect_appender_ids(directory, queue: str) -> List[AppenderIdFacts]:
     or its pool file does not exist, or EINVAL for an invalid queue name or a
     malformed pool file.
     """
-    facts = ffi.new("MmapqAppenderIdFacts[]", APPENDER_ID_COUNT)
-    error = lib.mmapq_appender_id_admin_inspect(
-        _c_text(directory, "directory"), _c_text(queue, "queue name"), facts)
-    if error != 0:
-        raise OSError(error, os.strerror(error))
-    result = []
-    for i in range(APPENDER_ID_COUNT):
-        f = facts[i]
-        mtime = None
-        if f.has_mtime:
-            mtime = datetime.datetime.fromtimestamp(f.latest_mtime, datetime.timezone.utc)
-        result.append(AppenderIdFacts(
-            id=i, taken=bool(f.taken), has_meta=bool(f.has_meta),
-            payload_files=int(f.payload_files), payload_bytes=int(f.payload_bytes),
-            latest_mtime=mtime))
-    return result
+    return [AppenderIdFacts(
+                id=i, taken=taken, has_meta=has_meta,
+                payload_files=files, payload_bytes=size,
+                latest_mtime=None if seconds is None else _mtime_datetime(seconds))
+            for i, taken, has_meta, files, size, seconds in _inspect_raw(directory, queue)]
 
 
 def release_dead_appender_id(directory, queue: str, appender_id: int) -> bool:
@@ -180,21 +202,21 @@ def _usage(program: str) -> None:
 
 def _list(directory: str, queue: str) -> int:
     try:
-        facts = inspect_appender_ids(directory, queue)
+        facts = _inspect_raw(directory, queue)
     except OSError as e:
         sys.stderr.write(f"inspection failed: {os.strerror(e.errno)} (errno={e.errno})\n")
         return 2
     out = [f"pool: {directory}/{queue}/appender_id_pool", "",
            f"{'ID':<4} {'taken':<6} {'meta':<6} {'payloads':<9} {'bytes':<14} latest-mtime (UTC)"]
     taken = shown = 0
-    for f in facts:
-        taken += f.taken
-        if not f.taken and not f.has_meta and not f.payload_files:
+    for i, is_taken, has_meta, files, size, seconds in facts:
+        taken += is_taken
+        if not is_taken and not has_meta and not files:
             continue
         shown += 1
-        when = "-" if f.latest_mtime is None else f.latest_mtime.strftime("%Y-%m-%dT%H:%M:%SZ")
-        out.append(f"{f.id:<4} {'yes' if f.taken else 'no':<6} {'yes' if f.has_meta else 'no':<6} "
-                   f"{f.payload_files:<9} {f.payload_bytes:<14} {when}")
+        when = "-" if seconds is None else _format_mtime(seconds)
+        out.append(f"{i:<4} {'yes' if is_taken else 'no':<6} {'yes' if has_meta else 'no':<6} "
+                   f"{files:<9} {size:<14} {when}")
     if not shown:
         out.append("(no IDs taken, no appender files on disk)")
     out += ["", f"{taken}/{APPENDER_ID_COUNT} IDs taken",
