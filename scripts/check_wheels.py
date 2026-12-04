@@ -12,8 +12,9 @@ wheel
     pyproject.toml's repair command tags 2_28 only);
   - has a WHEEL file that is not purelib and whose Tag lines match the name;
   - contains the package, both extension modules built for its CPython and
-    architecture, _version.py and the LICENSE, and nothing outside mmapq/ and
-    its dist-info (no vendored libraries);
+    architecture, _version.py, admin.py and the LICENSE, and nothing outside
+    mmapq/ and its dist-info (no vendored libraries);
+  - declares the mmapq-ids console script (entry_points.txt);
   - has METADATA with the same version, Requires-Python >=3.10 and
     Requires-Dist cffi>=1.17.1.
 Prints one line per wheel and a final "check_wheels: OK" or FAIL lines.
@@ -89,9 +90,10 @@ def check_contents(path, n, py, arch, version, plats):
     files = set(z.namelist())
     di = f"mmapq-{version}.dist-info/"
     suffix = f".cpython-{py[2:]}-{arch}-linux-gnu.so"
-    need = ["mmapq/__init__.py", "mmapq/_version.py",
+    need = ["mmapq/__init__.py", "mmapq/_version.py", "mmapq/admin.py",
             f"mmapq/_cffi{suffix}", f"mmapq/_borrowed_buffer{suffix}",
-            di + "METADATA", di + "WHEEL", di + "RECORD", di + "licenses/LICENSE"]
+            di + "METADATA", di + "WHEEL", di + "RECORD", di + "licenses/LICENSE",
+            di + "entry_points.txt"]
     for f in need:
         if f not in files:
             fails.append(f"{n}: missing {f}")
@@ -106,6 +108,10 @@ def check_contents(path, n, py, arch, version, plats):
         want = sorted(f"{py}-{py}-{p}" for p in plats)
         if tags != want:
             fails.append(f"{n}: WHEEL tags {tags} != name tags {want}")
+    if di + "entry_points.txt" in files:
+        eps = z.read(di + "entry_points.txt").decode().splitlines()
+        if "mmapq-ids = mmapq.admin:main" not in [l.strip() for l in eps]:
+            fails.append(f"{n}: entry_points.txt does not declare mmapq-ids = mmapq.admin:main")
     if di + "METADATA" in files:
         meta = z.read(di + "METADATA").decode()
         hdr = meta.split("\n\n", 1)[0].splitlines()
@@ -126,8 +132,9 @@ def make_wheel(d, version, py, arch, plat=None, drop=(), extra=(), meta_version=
     suffix = f".cpython-{py}-{arch}-linux-gnu.so"
     tags = "".join(f"Tag: cp{py}-cp{py}-{p}\n" for p in plat.split("."))
     files = {
-        "mmapq/__init__.py": "", "mmapq/_version.py": "",
+        "mmapq/__init__.py": "", "mmapq/_version.py": "", "mmapq/admin.py": "",
         f"mmapq/_cffi{suffix}": "", f"mmapq/_borrowed_buffer{suffix}": "",
+        di + "entry_points.txt": "[console_scripts]\nmmapq-ids = mmapq.admin:main\n",
         di + "METADATA": f"Metadata-Version: 2.4\nName: mmapq\nVersion: {meta_version or version}\n"
                          f"Requires-Python: {REQUIRES_PYTHON}\nRequires-Dist: {REQUIRES_CFFI}\n\nbody\n",
         di + "WHEEL": f"Wheel-Version: 1.0\nRoot-Is-Purelib: false\n{tags}",
@@ -152,6 +159,8 @@ def self_test():
         ("wrong version in name", {"bad_name_version": "310"}, False),
         ("wrong METADATA version", {"meta_version": "311"}, False),
         ("missing _cffi .so", {"drop": ("312", "mmapq/_cffi{suffix}")}, False),
+        ("missing mmapq-ids entry point", {"drop": ("311", "{di}entry_points.txt")}, False),
+        ("missing admin.py", {"drop": ("315", "mmapq/admin.py")}, False),
         ("tag newer than 2_28", {"plat": ("313", f"manylinux_2_34_{a}")}, False),
         ("legacy alias tag (manylinux2014)",
          {"plat": ("313", f"manylinux2014_{a}.manylinux_2_17_{a}.manylinux_2_28_{a}")}, False),

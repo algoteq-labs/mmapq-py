@@ -29,6 +29,11 @@ classifiers = [
 ]
 dependencies = ["cffi>=1.17.1"]
 
+[project.scripts]
+# The appender-ID operator tool (same arguments, output and exit codes as the
+# C repository's mmapq-ids); the module is mmapq.admin.
+mmapq-ids = "mmapq.admin:main"
+
 [project.urls]
 Homepage = "https://github.com/algoteq-labs/mmapq"
 Source = "https://github.com/algoteq-labs/mmapq-py"

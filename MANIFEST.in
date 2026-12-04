@@ -1,6 +1,8 @@
 recursive-include c/src *.c
 recursive-include c/src *.h
 recursive-include c/include *.h
+include c/tools/mmapq-ids/src/mmapq_appender_id_admin.c
+include c/tools/mmapq-ids/include/mmapq_appender_id_admin.h
 include LICENSE README.md
 prune c/test
 prune c/doc

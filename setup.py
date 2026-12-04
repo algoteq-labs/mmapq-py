@@ -322,6 +322,21 @@ ffi.cdef("""
 
      /* ── Error codes (mmap_platform.h) ─────────────────────────────────────── */
      const char* mmapq_strerror(int rc);
+
+    /* ── Appender-ID administration (c/tools/mmapq-ids; mmapq.admin) ───────── */
+    typedef int... time_t;   /* an integer type; its size comes from the compiler */
+    typedef struct {
+        int taken;
+        int has_meta;
+        uint64_t payload_files;
+        uint64_t payload_bytes;
+        int has_mtime;
+        time_t latest_mtime;
+    } MmapqAppenderIdFacts;
+    int mmapq_appender_id_admin_inspect(const char *directory, const char *queue,
+                                        MmapqAppenderIdFacts *facts);
+    int mmapq_appender_id_admin_release(const char *directory, const char *queue,
+                                        unsigned int id, int *released);
 """)
 
 # ── C source files ─────────────────────────────────────────────────────────
@@ -351,6 +366,13 @@ if not (_c_dir / "src").exists():
 
 _c_src_dir = _c_dir / "src"
 _c_include_dir = _c_dir / "include"
+# mmapq.admin: the appender-ID administration module. It links no queue code;
+# it takes only the pool layout constants from src/internal at compile time.
+_ids_dir = _c_dir / "tools" / "mmapq-ids"
+_ids_source = _ids_dir / "src" / "mmapq_appender_id_admin.c"
+_ids_include_dir = _ids_dir / "include"
+if not _ids_source.exists():
+    raise SystemExit(f"ERROR: {_ids_source} is missing (mmapq.admin needs it).")
 
 # Compute relative path from setup.py to the C sources
 _rel_src = Path(os.path.relpath(_c_src_dir, _script_dir))
@@ -366,6 +388,8 @@ if not c_sources:
 # Convert absolute paths to relative for setuptools compatibility.
 # os.path.relpath works even when sources are outside the setup.py tree.
 _rel_sources = [os.path.relpath(p, _script_dir) for p in c_sources]
+_rel_sources.append(os.path.relpath(_ids_source, _script_dir))
+_rel_ids_inc = Path(os.path.relpath(_ids_include_dir, _script_dir))
 
 ffi.set_source(
     "mmapq._cffi",
@@ -382,9 +406,10 @@ ffi.set_source(
     #include "indexed_archiver.h"
     #include "queue_transfer.h"
     #include "batch_queue_transfer.h"
+    #include "mmapq_appender_id_admin.h"
     """,
     sources=_rel_sources,
-    include_dirs=[str(_rel_inc), str(_rel_src)],
+    include_dirs=[str(_rel_inc), str(_rel_src), str(_rel_ids_inc)],
     libraries=["rt", "pthread", "m"],
     extra_compile_args=["-std=gnu11", "-O2", "-D_GNU_SOURCE", "-DNDEBUG",
                         "-Wno-unused-parameter", "-Wno-attributes",

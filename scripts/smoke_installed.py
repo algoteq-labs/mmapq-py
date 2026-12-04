@@ -1,10 +1,13 @@
 """Smoke test for an installed mmapq (sdist or registry install), not the repo tree."""
 import importlib.metadata
+import os
 import sys
+import sysconfig
 import tempfile
 
 import mmapq
 from mmapq import IndexedBatchQueue, IndexedQueue, NextMove
+from mmapq.admin import inspect_appender_ids
 
 want = sys.argv[1]
 assert mmapq.__version__ == want, (mmapq.__version__, want)
@@ -35,4 +38,8 @@ with tempfile.TemporaryDirectory() as d:
                 bi = b.commit()
         with q.create_reader() as r:
             assert r.read(bi) == [b"e1", b"e2"]
+        # mmapq.admin is in the extension; the appender above released its ID
+        assert not any(f.taken for f in inspect_appender_ids(d, "smokeb"))
+# the mmapq-ids command is installed next to this interpreter's scripts
+assert os.access(os.path.join(sysconfig.get_path("scripts"), "mmapq-ids"), os.X_OK)
 print("smoke ok", mmapq.__version__)

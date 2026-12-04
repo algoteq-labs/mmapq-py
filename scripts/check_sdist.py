@@ -1,5 +1,8 @@
 """Check an mmapq sdist: contents whitelist, C/Python source sets, metadata.
 
+The vendored C set is c/src, c/include and the two mmapq.admin module files
+from c/tools/mmapq-ids.
+
 usage: python3 -I scripts/check_sdist.py <sdist.tar.gz> <repo-root>
 
 Prints one PASS/FAIL line per step; exits 1 if any step failed (all steps
@@ -17,6 +20,12 @@ ALLOWED = (
     r"^tests/[^/]+\.py$",
     r"^c/src/.+\.(c|h)$",
     r"^c/include/.+\.h$",
+    # mmapq.admin: the appender-ID administration module from c/tools/mmapq-ids
+    r"^c/tools/mmapq-ids/(src/mmapq_appender_id_admin\.c|include/mmapq_appender_id_admin\.h)$",
+)
+ADMIN_C_FILES = (
+    "tools/mmapq-ids/src/mmapq_appender_id_admin.c",
+    "tools/mmapq-ids/include/mmapq_appender_id_admin.h",
 )
 
 results = []
@@ -59,8 +68,9 @@ def main():
         record("allowed", True)
 
     # 2. c-sources: sdist vendored C == files git tracks in c/
-    c_git = sorted("c/" + f for f in git(repo, "-C", "c", "ls-files",
-                                         "--", "src/*.c", "src/*.h", "include/*.h"))
+    c_git = sorted("c/" + f for f in git(repo, "-C", "c", "ls-files", "--error-unmatch",
+                                         "--", "src/*.c", "src/*.h", "include/*.h",
+                                         *ADMIN_C_FILES))
     c_pkg = sorted(m for m in members if m.startswith("c/"))
     if c_git != c_pkg:
         detail = "sdist C files != git-tracked C files\n"
