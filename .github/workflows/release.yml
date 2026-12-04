@@ -27,6 +27,8 @@ jobs:
           submodules: recursive
           persist-credentials: false
           fetch-depth: 0
+      - name: Refuse a dispatch on a tag (a dispatch is the rehearsal; only a pushed v* tag publishes)
+        run: bash .github/release_ref_guard.sh
       - name: Install Python toolchain
         run: |
           sudo apt-get update
@@ -196,7 +198,7 @@ jobs:
 
   pypi:
     name: Publish to PyPI
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [build, wheels]
     environment: release
     runs-on: ubuntu-24.04
