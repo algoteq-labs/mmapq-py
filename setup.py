@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 from setuptools import Extension, setup
+from setuptools.command.build_ext import build_ext
 from cffi import FFI
 
 ffi = FFI()
@@ -418,7 +419,22 @@ ffi.set_source(
                         "-Werror=incompatible-pointer-types"],
 )
 
+class _build_ext_always(build_ext):
+    """Recompile every extension object on every build.
+
+    setuptools reuses an object in build/ when its .c file is older than the
+    object, without looking at the headers it includes. A header-only
+    change in c/ (a meta schema bump, say) then left stale objects in the
+    extension. The library is ~40 files; a full rebuild is cheap.
+    """
+
+    def finalize_options(self):
+        super().finalize_options()
+        self.force = True
+
+
 setup(
+    cmdclass={"build_ext": _build_ext_always},
     packages=["mmapq"],
     package_dir={"": "src"},
     ext_modules=[ffi.distutils_extension(), Extension(
