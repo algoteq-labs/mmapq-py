@@ -411,7 +411,10 @@ The setting takes effect only if this handle creates the queue's first
 appender (see `create` above); an archiving process can check
 `arch.archivable()` first. It raises a retryable `FileNotFoundError`,
 `QueueNotReadyError` or `MmapqError` until the queue's first appender has
-written its files — retry on the same archiver:
+written its files — retry on the same archiver. `MmapOutOfMemoryError` and
+an `MmapqError` for `MMAPQ_EIO` (for example permission denied; fix the
+cause first) are retryable on the same archiver too; only
+`SchemaMismatchError` and `QueueCorruptError` are final:
 
 Files are reclaimed whole, so freed space comes in `max_file_size` steps:
 with the default 1 GiB files a lane frees nothing until it has written more

@@ -44,6 +44,38 @@ class TestPermanentErrors(unittest.TestCase):
         finally:
             q.close()
 
+    def _break_meta(self):
+        meta = os.path.join(self.test_dir, "q", "meta")
+        saved = meta + ".saved"
+        os.rename(meta, saved)
+        os.symlink("meta", meta)   # opening it fails with ELOOP -> MMAPQ_EIO
+
+        def restore():
+            os.unlink(meta)
+            os.rename(saved, meta)
+        return restore
+
+    def test_archivable_eio_is_retryable(self):
+        """0.2.2: an EIO while the meta cannot be opened is not final — once
+        the cause is fixed the same archiver answers (before: EIO for good)."""
+        for cls in (IndexedQueue, IndexedBatchQueue):
+            shutil.rmtree(os.path.join(self.test_dir, "q"), ignore_errors=True)
+            q = cls.create(self.test_dir, "q", archivable=True)
+            try:
+                a = q.create_appender()
+                arch = q.create_archiver()
+                restore = self._break_meta()
+                for _ in range(2):
+                    with self.assertRaises(MmapqError) as cm:
+                        arch.archivable()
+                    self.assertIn("I/O error", str(cm.exception))
+                restore()
+                self.assertTrue(arch.archivable())   # same archiver
+                arch.close()
+                a.close()
+            finally:
+                q.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -98,10 +98,11 @@ class IndexedArchiver:
         Raises while the queue's metadata is not determinable yet; the
         call is retryable on this same archiver — do not recreate it. The
         retryable exceptions are FileNotFoundError (MMAPQ_ENOENT),
-        QueueNotReadyError (MMAPQ_ENOTREADY), MmapqError (MMAPQ_ETIMEDOUT) and
-        MmapOutOfMemoryError (MMAPQ_ENOMEM);
-        every other failure is terminal and raises the matching exception
-        via check_rc.
+        QueueNotReadyError (MMAPQ_ENOTREADY), MmapqError (MMAPQ_ETIMEDOUT or
+        MMAPQ_EIO — for EIO, e.g. permission denied, fix the cause first) and
+        MmapOutOfMemoryError (MMAPQ_ENOMEM). Only SchemaMismatchError
+        (MMAPQ_ESCHEMA) and QueueCorruptError (MMAPQ_ECORRUPT) are terminal:
+        they are raised again on every later call.
         """
         out = ffi.new("int *")
         rc = lib.mmapq_indexed_archiver_archivable_checked(
@@ -229,10 +230,11 @@ class IndexedBatchArchiver:
         Raises while the queue's metadata is not determinable yet; the
         call is retryable on this same archiver — do not recreate it. The
         retryable exceptions are FileNotFoundError (MMAPQ_ENOENT),
-        QueueNotReadyError (MMAPQ_ENOTREADY), MmapqError (MMAPQ_ETIMEDOUT) and
-        MmapOutOfMemoryError (MMAPQ_ENOMEM);
-        every other failure is terminal and raises the matching exception
-        via check_rc.
+        QueueNotReadyError (MMAPQ_ENOTREADY), MmapqError (MMAPQ_ETIMEDOUT or
+        MMAPQ_EIO — for EIO, e.g. permission denied, fix the cause first) and
+        MmapOutOfMemoryError (MMAPQ_ENOMEM). Only SchemaMismatchError
+        (MMAPQ_ESCHEMA) and QueueCorruptError (MMAPQ_ECORRUPT) are terminal:
+        they are raised again on every later call.
         """
         out = ffi.new("int *")
         rc = lib.mmapq_indexed_batch_archiver_archivable_checked(
