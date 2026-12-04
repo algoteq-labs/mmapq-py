@@ -22,9 +22,9 @@ capability the whole architecture exists for: **replay is the product.**
 Copy a queue directory from production to a laptop and re-read it from index
 zero — the same operation that drives recovery and replication is also how
 you debug, backtest, and audit. "What did command K do" is a single indexed
-read from a Python script. `doc/guide/event-sourcing.md` in the
+read from a Python script. [The event-sourcing guide](https://github.com/algoteq-labs/mmapq/blob/main/doc/guide/event-sourcing.md) in the
 [mmapq](https://github.com/algoteq-labs/mmapq) repository describes the
-full pattern; `doc/reference/feature-matrix.md` gives exact coverage across C, Rust,
+full pattern; [the feature matrix](https://github.com/algoteq-labs/mmapq/blob/main/doc/reference/feature-matrix.md) gives exact coverage across C, Rust,
 and Python.
 
 ## Quick start
@@ -157,9 +157,9 @@ queue only provides the walk: a rejoin never commits anything, and what to
 commit, skip or append again is your code's decision. On a batch lane,
 `join_completed_open_batch()` reports — once — the batch the rejoin
 completed to staged (not committed) after a crash; it reappears in later
-walks unreported. The contract is in `doc/guide/05-crash-and-restart.md`
+walks unreported. The contract is in [guide chapter 5](https://github.com/algoteq-labs/mmapq/blob/main/doc/guide/05-crash-and-restart.md)
 and an example of a strictly ordered writer's restart at the end of
-`doc/guide/04-resequenced-commits.md`, both in the mmapq repository.
+[chapter 4](https://github.com/algoteq-labs/mmapq/blob/main/doc/guide/04-resequenced-commits.md), both in the mmapq repository.
 
 ```python
 from mmapq import IndexedQueue
@@ -445,7 +445,7 @@ deleted = arch.reclaim_files(files)   # safe even against a concurrent undo
 ```
 
 The rest of the contract is in chapter 6 of the mmapq repository's guide
-(`doc/guide/06-archiving-and-reclamation.md`): a snapshot is identified by
+([guide chapter 6](https://github.com/algoteq-labs/mmapq/blob/main/doc/guide/06-archiving-and-reclamation.md)): a snapshot is identified by
 the next index to apply; archive only after the snapshot is durable; on
 start and on `PollResult.ARCHIVED` — which holds the cursor — read
 `start_index()` as S, `move_to_index(S)` (retry from reading
@@ -523,11 +523,14 @@ python3 examples/batch_latency_bench.py 100000 10000 64
 ## Performance
 
 The Python layer adds roughly **1–2 µs** per `poll()` call through the cffi
-callback trampoline (C → Python → C dispatch); the C library itself delivers
-~300 ns median round-trip, so the interpreter dominates the hot path.
-Expected throughput on isolated cores is **100,000–200,000 ops/sec** against
-~2.8M for C. This is by design and not the point: Python is the consumer and
-analysis language here, not the low-latency producer.
+callback trampoline (C → Python → C dispatch), and throughput on isolated
+cores is about **100,000–200,000 ops/sec**. These two figures were measured
+when the bindings were first written (June 2026, before 0.1.0) and have not
+been re-measured since; the C library's own round trip is a few hundred
+nanoseconds ([guide chapter 8](https://github.com/algoteq-labs/mmapq/blob/main/doc/guide/08-performance-and-tuning.md)
+has current figures), so the interpreter dominates the hot path. This is by
+design and not the point: Python is the consumer and analysis language here,
+not the low-latency producer.
 
 Reach for the Python bindings when you want:
 
@@ -535,8 +538,8 @@ Reach for the Python bindings when you want:
   Rust producers write — the replay/notebook/dashboard side of an
   event-sourced pipeline.
 - Cross-process compatibility with existing C or Rust deployments sharing
-  a queue (Java interop is not supported in 0.2.0 — Java-written queues
-  are refused at open; planned at schema 2).
+  a queue (Java interop is not supported from 0.2.0 on — Java-written
+  queues are refused at open; planned at schema 2).
 - Replay, export, and offline forensics over recorded queues.
 - Prototyping and testing with the real wire format.
 
@@ -548,25 +551,25 @@ bindings; let Python read.
 The wire format is identical to the C library and the Rust bindings, and
 derives from Algoteq's Java implementation (tools4j-derived; **not**
 compatible with upstream tools4j — the formats have diverged). Sharing
-queues with Java is not supported in 0.2.0: Java-written queues are
+queues with Java is not supported (from 0.2.0 on): Java-written queues are
 refused at open (schema_version 1), both queue types; planned at schema
 2, under the same protocol contract (see the C library's
-`doc/reference/wire-format.md`).
+[wire format](https://github.com/algoteq-labs/mmapq/blob/main/doc/reference/wire-format.md)).
 
 ## Stability
 
-The wire format is frozen within a schema version. 0.2.0 writes
-`schema_version=2` and refuses 0.1.0 files (`schema_version=1`) at open
+The wire format is frozen within a schema version. Since 0.2.0 the library
+writes `schema_version=2` and refuses 0.1.0 files (`schema_version=1`) at open
 (Python: `SchemaMismatchError`): 0.2.0 changed what 0.1.0 files mean and
 accept (the archive-line field, the geometry rule, the unified tail
 rule). To move 0.1.0 data forward, export with a 0.1.0 library and
-import into a fresh 0.2.0 queue — the export stream format is unchanged.
+import into a fresh queue (0.2.0 or later) — the export stream format is unchanged.
 Each release states the schema versions it reads; a file of any other
 version is refused at open. A version change is always a clean refusal,
 never a silent misread. The feature set is frozen and the API grows only
 for capability already present in the C core. The Python bindings
 expose the producer/consumer and replay surface; some low-level batch
-construction primitives remain C/Rust only (see `doc/reference/feature-matrix.md`).
+construction primitives remain C/Rust only (see [the feature matrix](https://github.com/algoteq-labs/mmapq/blob/main/doc/reference/feature-matrix.md)).
 
 ## Testing
 
@@ -590,12 +593,12 @@ BSD 3-Clause — see [LICENSE](https://github.com/algoteq-labs/mmapq-py/blob/mai
 
 Linux only (x86-64 and ARM64, both tested in CI). Requires naturally
 aligned lock-free atomics over `MAP_SHARED` mmap.
-## Upcoming hardening compatibility changes
+## Transfers and zero-copy views (since 0.2.0)
 
-Transfer mapper exceptions now stop the transfer and re-raise the original
-exception after C cleanup, rather than silently assigning another appender ID.
-Transfers are not atomic: an already committed prefix may remain after failure.
-Package versions are unchanged pending release.
+An exception raised by a transfer's appender-ID mapper stops the transfer
+and is re-raised after C cleanup; no other appender ID is assigned in its
+place. Transfers are not atomic: an already committed prefix may remain
+after a failure.
 
 `IndexedReader.read_view()` returns a read-only, zero-copy `memoryview` that
 keeps the reader alive. Reads, index queries, and `close()` raise `BufferError`
