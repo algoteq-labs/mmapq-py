@@ -1,6 +1,7 @@
 """Smoke test for an installed mmapq (sdist or registry install), not the repo tree."""
 import importlib.metadata
 import os
+import subprocess
 import sys
 import sysconfig
 import tempfile
@@ -40,6 +41,18 @@ with tempfile.TemporaryDirectory() as d:
             assert r.read(bi) == [b"e1", b"e2"]
         # mmapq.admin is in the extension; the appender above released its ID
         assert not any(f.taken for f in inspect_appender_ids(d, "smokeb"))
-# the mmapq-ids command is installed next to this interpreter's scripts
-assert os.access(os.path.join(sysconfig.get_path("scripts"), "mmapq-ids"), os.X_OK)
+# the mmapq-ids command is installed next to this interpreter's scripts, and runs
+ids = os.path.join(sysconfig.get_path("scripts"), "mmapq-ids")
+assert os.access(ids, os.X_OK), ids
+h = subprocess.run([ids, "--help"], capture_output=True, text=True)
+assert h.returncode == 0 and "usage:" in h.stderr, (h.returncode, h.stderr)
+with tempfile.TemporaryDirectory() as d:
+    with IndexedQueue.create(d, "smokeids") as q:
+        with q.create_appender_with_id(7):
+            r = subprocess.run([ids, d, "smokeids"], capture_output=True, text=True)
+            assert r.returncode == 0, (r.returncode, r.stderr)
+            assert "1/256 IDs taken" in r.stdout, r.stdout
+            assert any(l.split()[:2] == ["7", "yes"] for l in r.stdout.splitlines()), r.stdout
+        r = subprocess.run([ids, d, "smokeids"], capture_output=True, text=True)
+        assert r.returncode == 0 and "0/256 IDs taken" in r.stdout, (r.returncode, r.stdout, r.stderr)
 print("smoke ok", mmapq.__version__)
