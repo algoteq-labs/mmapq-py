@@ -250,10 +250,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         _usage(program)
         return 2
     text = args[4]
-    if not text or not text.isascii() or not text.isdigit() or int(text) >= APPENDER_ID_COUNT:
+    digits = text.lstrip("0") or "0"
+    if (not text or not text.isascii() or not text.isdigit()
+            or len(digits) > 3 or int(digits) >= APPENDER_ID_COUNT):
         sys.stderr.write("error: expected an appender ID from 0 to 255\n")
         return 2
-    appender_id = int(text)
+    appender_id = int(digits)
     # The warning marks an actual release: a no-op --unset on a free ID stays
     # quiet so the warning keeps its meaning.
     try:

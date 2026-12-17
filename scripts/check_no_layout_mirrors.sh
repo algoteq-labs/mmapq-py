@@ -28,7 +28,7 @@ if [ -z "$C_INCLUDE" ]; then
     done
 fi
 if [ -z "$C_INCLUDE" ] || [ ! -d "$C_INCLUDE" ]; then
-    if [ -n "${MMAPQ_SKIP_C_GATES:-}" ]; then
+    if [ -n "${MMAPQ_SKIP_C_GATES:-}" ] && [ -z "${CI:-}" ]; then
         echo "WARNING: check_no_layout_mirrors.sh: C headers not found (MMAPQ_SKIP_C_GATES set)" >&2
         exit 0
     fi

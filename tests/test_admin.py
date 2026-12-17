@@ -113,6 +113,15 @@ class TestAdmin(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect_appender_ids(self.test_dir, "nul\0name")
 
+    def test_command_long_id(self):
+        run_child_and_kill(self.test_dir)
+        for text, expected in [("9" * 5000, 2), ("0" * 5000 + "255", 1),
+                               ("0" * 5000 + "256", 2), ("０", 2)]:
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(main([self.test_dir, "q", "--unset", text]), expected)
+            if expected == 2:
+                self.assertIn("expected an appender ID", err.getvalue())
+
     def test_command_lists_and_releases(self):
         run_child_and_kill(self.test_dir)
         out, err = io.StringIO(), io.StringIO()

@@ -20,6 +20,7 @@ wheel
 Prints one line per wheel and a final "check_wheels: OK" or FAIL lines.
 """
 import os
+import configparser
 import re
 import sys
 import tempfile
@@ -109,8 +110,15 @@ def check_contents(path, n, py, arch, version, plats):
         if tags != want:
             fails.append(f"{n}: WHEEL tags {tags} != name tags {want}")
     if di + "entry_points.txt" in files:
-        eps = z.read(di + "entry_points.txt").decode().splitlines()
-        if "mmapq-ids = mmapq.admin:main" not in [l.strip() for l in eps]:
+        eps = configparser.ConfigParser(interpolation=None)
+        eps.optionxform = str
+        try:
+            eps.read_string(z.read(di + "entry_points.txt").decode())
+            eps.defaults().clear()
+            valid = eps.get("console_scripts", "mmapq-ids", fallback=None) == "mmapq.admin:main"
+        except (configparser.Error, UnicodeError):
+            valid = False
+        if not valid:
             fails.append(f"{n}: entry_points.txt does not declare mmapq-ids = mmapq.admin:main")
     if di + "METADATA" in files:
         meta = z.read(di + "METADATA").decode()
@@ -124,7 +132,7 @@ def check_contents(path, n, py, arch, version, plats):
     return fails
 
 
-def make_wheel(d, version, py, arch, plat=None, drop=(), extra=(), meta_version=None):
+def make_wheel(d, version, py, arch, plat=None, drop=(), extra=(), meta_version=None, group="console_scripts"):
     """Write a synthetic wheel for the self-test."""
     plat = plat or f"manylinux_2_27_{arch}.manylinux_2_28_{arch}"
     n = f"mmapq-{version}-cp{py}-cp{py}-{plat}.whl"
@@ -134,7 +142,7 @@ def make_wheel(d, version, py, arch, plat=None, drop=(), extra=(), meta_version=
     files = {
         "mmapq/__init__.py": "", "mmapq/_version.py": "", "mmapq/admin.py": "",
         f"mmapq/_cffi{suffix}": "", f"mmapq/_borrowed_buffer{suffix}": "",
-        di + "entry_points.txt": "[console_scripts]\nmmapq-ids = mmapq.admin:main\n",
+        di + "entry_points.txt": f"[{group}]\nmmapq-ids = mmapq.admin:main\n",
         di + "METADATA": f"Metadata-Version: 2.4\nName: mmapq\nVersion: {meta_version or version}\n"
                          f"Requires-Python: {REQUIRES_PYTHON}\nRequires-Dist: {REQUIRES_CFFI}\n\nbody\n",
         di + "WHEEL": f"Wheel-Version: 1.0\nRoot-Is-Purelib: false\n{tags}",
@@ -159,6 +167,7 @@ def self_test():
         ("wrong version in name", {"bad_name_version": "310"}, False),
         ("wrong METADATA version", {"meta_version": "311"}, False),
         ("missing _cffi .so", {"drop": ("312", "mmapq/_cffi{suffix}")}, False),
+        ("wrong entry point group", {"wrong_group": "311"}, False),
         ("missing mmapq-ids entry point", {"drop": ("311", "{di}entry_points.txt")}, False),
         ("missing admin.py", {"drop": ("315", "mmapq/admin.py")}, False),
         ("tag newer than 2_28", {"plat": ("313", f"manylinux_2_34_{a}")}, False),
@@ -184,6 +193,8 @@ def self_test():
                     kw["extra"] = o["extra"][1:]
                 if o.get("meta_version") == py:
                     kw["meta_version"] = "0.0.0"
+                if o.get("wrong_group") == py:
+                    kw["group"] = "other_group"
                 ver = "0.0.1" if o.get("bad_name_version") == py else v
                 make_wheel(d, ver, py, a, **kw)
             if o.get("dup"):

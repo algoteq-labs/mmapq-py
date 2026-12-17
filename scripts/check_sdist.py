@@ -9,6 +9,7 @@ Prints one PASS/FAIL line per step; exits 1 if any step failed (all steps
 run). stdlib only; never imports the package.
 """
 import re
+from email.parser import Parser
 import subprocess
 import sys
 import tarfile
@@ -85,6 +86,8 @@ def main():
                         "--exclude-standard", "--", "src/mmapq/*"))
     py_pkg = sorted(m for m in members if m.startswith("src/mmapq/")
                     and not m.startswith("src/mmapq.egg-info"))
+    py_git.extend(sorted(git(repo, "ls-files", "--", "tests/test_*.py")))
+    py_pkg.extend(sorted(m for m in members if m.startswith("tests/test_") and m.endswith(".py")))
     if py_git != py_pkg:
         detail = "sdist package files != working-tree package files\n"
         detail += "only in tree: " + ", ".join(set(py_git) - set(py_pkg)) + "\n"
@@ -98,15 +101,13 @@ def main():
         r'__version__ = "([^"]+)"',
         open(repo + "/src/mmapq/_version.py").read(),
     ).group(1)
-    fields = {}
-    requires = []
-    for line in pkg_info.splitlines():
-        if line.startswith("Requires-Dist:"):
-            requires.append(line[len("Requires-Dist:"):].strip())
-        elif ": " in line:
-            key, value = line.split(": ", 1)
-            fields.setdefault(key, value)
+    fields = Parser().parsestr(pkg_info, headersonly=True)
+    requires = fields.get_all("Requires-Dist", [])
     problems = []
+    with open(repo + "/pyproject.toml") as project:
+        expected = re.findall(r'^requires-python\s*=\s*"([^"]+)"', project.read(), re.M)
+    if len(expected) != 1 or fields.get_all("Requires-Python", []) != expected:
+        problems.append("Requires-Python disagrees with pyproject.toml")
     if fields.get("Version") != version_py:
         problems.append("Version {} != _version.py {}".format(fields.get("Version"), version_py))
     if fields.get("License-Expression") != "BSD-3-Clause":
