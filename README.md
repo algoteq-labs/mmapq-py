@@ -6,6 +6,13 @@
 indexed, replayable inter-process queue backed by memory-mapped files. No
 broker, no daemon; the queue is just files.
 
+[Start with the user guide](https://github.com/algoteq-labs/mmapq/blob/main/doc/guide/01-concepts.md) for queue layout, reading and recovery.
+Run `python examples/restart.py` from this checkout to see
+[ordered and batch recovery](https://github.com/algoteq-labs/mmapq-py/blob/main/examples/restart.py)
+after a writer dies. Each queue has 256 writer IDs. Closing an appender
+releases its ID. A crash leaves the ID taken until a dead-writer release.
+Reusing an ID rejoins the same lane and can expose earlier staged work.
+
 ## Why Python for a sub-microsecond queue?
 
 Not for the hot path — for the *read* side. The pattern mmapq is built for
@@ -80,7 +87,7 @@ with IndexedBatchQueue.create("./data", "events") as queue:
 Exiting a batch block without `commit()` discards that batch, including when
 an exception leaves the block before commit. An exception after a successful
 commit does not undo published messages. Use one active batch per appender;
-the writer cannot be reused after commit, rollback, or appender close.
+the `BatchWriter` cannot be reused after commit, rollback, or appender close.
 
 ### Reading and replay (random access)
 
@@ -441,7 +448,7 @@ q = IndexedQueue.create("./data", "arch_q", archivable=True,
 arch = IndexedArchiver.create("./data", "arch_q")
 arch.archive_up_to_index(1000)          # archive entries < 1000
 files = arch.archivable_files()         # files no live entry can need
-deleted = arch.reclaim_files(files)   # safe even against a concurrent undo
+deleted_count = arch.reclaim_files(files)   # safe even against a concurrent undo
 ```
 
 The rest of the contract is in chapter 6 of the mmapq repository's guide

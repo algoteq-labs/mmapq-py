@@ -35,6 +35,8 @@ class IndexedAppender:
 
         The message is committed atomically — visible to pollers immediately.
         Returns the committed index.
+        Raises ValueError if the message is empty or exceeds
+        ``region_size - 4`` bytes.
         """
         require_open(self._inner)
         if not 0 < len(data) <= 0x7fffffff:
@@ -50,6 +52,8 @@ class IndexedAppender:
         publishes it. After a crash only the lane's owner, rejoining the
         same lane, can find it again (uncommitted()).
         Returns the payload offset (for later use with commit()).
+        Raises ValueError if the message is empty or exceeds
+        ``region_size - 4`` bytes.
         """
         require_open(self._inner)
         if not 0 < len(data) <= 0x7fffffff:

@@ -134,6 +134,10 @@ class IndexedArchiver:
         this call and your last unlink. An undo that ran before this call
         is harmless, because the listing already reflects it
         (see doc/design/archiving-design.md).
+
+        A lock or directory scan failure raises MmapqError (MMAPQ_EIO).
+        Correct the cause and retry on this archiver. The listing matches
+        directory entry names without validating symlink targets.
         """
         # C fills at most max_paths slots and does not say whether more
         # files qualify, so a full result is re-listed with a larger array
@@ -165,8 +169,10 @@ class IndexedArchiver:
         deleted) is skipped, never deleted. Raises TypeError if an element is
         not a str, ValueError if one contains a NUL character (nothing is
         deleted), QueueClosedError on a closed archiver; C errors through
-        check_rc (an I/O error, MMAPQ_EIO, leaves files deleted so far deleted;
-        a retry re-lists and skips them).
+        check_rc. A lock or directory scan failure raises MmapqError
+        (MMAPQ_EIO) before deletion. An unlink error leaves earlier
+        deletions in effect. Correct the cause and retry on this archiver.
+        A retry re-lists and skips files already deleted.
         """
         items = list(marked)
         # Validate every element before any FFI call: the C release build
@@ -255,7 +261,12 @@ class IndexedBatchArchiver:
                              lib.mmapq_indexed_batch_archiver_archive_up_to_index, index)
 
     def archivable_files(self) -> list[str]:
-        """Return paths to files fully covered by the archive boundary (the complete listing)."""
+        """Return paths to files fully covered by the archive boundary (the complete listing).
+
+        A lock or directory scan failure raises MmapqError (MMAPQ_EIO).
+        Correct the cause and retry on this archiver. The listing matches
+        directory entry names without validating symlink targets.
+        """
         # C fills at most max_paths slots and does not say whether more
         # files qualify, so a full result is re-listed with a larger array
         # until it comes back short: the returned listing is complete.
@@ -286,8 +297,10 @@ class IndexedBatchArchiver:
         deleted) is skipped, never deleted. Raises TypeError if an element is
         not a str, ValueError if one contains a NUL character (nothing is
         deleted), QueueClosedError on a closed archiver; C errors through
-        check_rc (an I/O error, MMAPQ_EIO, leaves files deleted so far deleted;
-        a retry re-lists and skips them).
+        check_rc. A lock or directory scan failure raises MmapqError
+        (MMAPQ_EIO) before deletion. An unlink error leaves earlier
+        deletions in effect. Correct the cause and retry on this archiver.
+        A retry re-lists and skips files already deleted.
         """
         items = list(marked)
         # Validate every element before any FFI call: the C release build

@@ -154,15 +154,20 @@ class IndexedReader:
 
     @_reader_operation
     def last_index(self) -> int:
-        """Highest committed index, or -1 if the queue is empty — or if a
-        header file it needs exists but cannot be read (a read of an index
-        in that file then raises MmapqError with MMAPQ_EIO)."""
+        """Highest committed index found.
+
+        A fresh reader returns -1 if there is no committed entry at or
+        above start_index() (including after full archiving) or discovery
+        fails. A reused reader can retain an index below the current start.
+        Check read() for availability and errors. This wrapper does not
+        expose C's last_error.
+        """
         self._check_open()
         return lib.mmapq_indexed_reader_last_index(self._inner)
 
     @_reader_operation
     def start_index(self) -> int:
-        """Lowest readable index (0 if queue is not archivable)."""
+        """Lowest readable index (may be nonzero at creation)."""
         self._check_open()
         return lib.mmapq_indexed_reader_start_index(self._inner)
 
@@ -327,9 +332,14 @@ class IndexedBatchReader:
         return self._ctx.appender_id
 
     def last_index(self) -> int:
-        """Highest committed batch index, or -1 if the queue is empty — or
-        if a header file it needs exists but cannot be read (a read of an
-        index in that file then raises MmapqError with MMAPQ_EIO)."""
+        """Highest committed batch index found.
+
+        A fresh reader returns -1 if there is no committed entry at or
+        above start_index() (including after full archiving) or discovery
+        fails. A reused reader can retain an index below the current start.
+        Check read() for availability and errors. This wrapper does not
+        expose C's last_error.
+        """
         self._check_open()
         return lib.mmapq_indexed_batch_reader_last_index(self._inner)
 
