@@ -58,6 +58,8 @@ jobs:
       - name: Recover ordered records and a batch after SIGKILL
         run: |
           "$RUNNER_TEMP/venv/bin/python" -I examples/restart.py
+      - name: Check missing-header handling in CI
+        run: bash scripts/test_enum_ci.sh
       - name: Binding coverage gate (every public binding method directly tested)
         shell: bash
         run: |

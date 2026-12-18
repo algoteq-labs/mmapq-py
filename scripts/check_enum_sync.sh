@@ -130,7 +130,7 @@ if [ "${1:-}" = "--self-test" ]; then
         done
     fi
     if [ -z "$C_INCLUDE" ] || [ ! -f "$C_INCLUDE/poller.h" ]; then
-        if [ -n "${MMAPQ_SKIP_C_GATES:-}" ]; then
+        if [ -n "${MMAPQ_SKIP_C_GATES:-}" ] && [ -z "${CI:-}" ]; then
             echo "WARNING: check_enum_sync.sh --self-test skipped (MMAPQ_SKIP_C_GATES set)" >&2
             exit 0
         fi
@@ -183,7 +183,7 @@ if [ -z "$C_INCLUDE" ]; then
     done
 fi
 if [ -z "$C_INCLUDE" ] || [ ! -d "$C_INCLUDE" ]; then
-    if [ -n "${MMAPQ_SKIP_C_GATES:-}" ]; then
+    if [ -n "${MMAPQ_SKIP_C_GATES:-}" ] && [ -z "${CI:-}" ]; then
         echo "WARNING: check_enum_sync.sh: C headers not found (MMAPQ_SKIP_C_GATES set)" >&2
         exit 0
     fi
