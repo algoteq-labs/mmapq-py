@@ -65,6 +65,8 @@ jobs:
         run: |
           export PATH="$RUNNER_TEMP/venv/bin:$PATH"
           bash c/scripts/check_binding_coverage.sh --python .
+      - name: Error-code mirror gate (_RC_ERRORS names each code as error-codes.md does)
+        run: bash c/scripts/check_error_codes.sh --python .
 
   sdist:
     name: Package (sdist)${{ matrix.suffix }}

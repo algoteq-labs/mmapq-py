@@ -41,6 +41,10 @@ record can have a complete length field and an incomplete payload.
   `reclaim_files()` use a fixed tail bound. A failed directory read
   raises `MmapqError` instead of returning an incomplete listing.
   Successful reclamation returns a count of deleted files.
+  Listing matches queue file names without checking each target, so a
+  dangling symbolic link with a queue file name is listed. A queue path
+  longer than 4095 bytes also raises `MmapqError`; before, it could read
+  as an empty queue.
 - A fresh reader can return `-1` from `last_index()` after full archiving.
   An existing reader can retain its cached tail below `start_index()`.
   Discovery failure can also produce `-1`. The Python wrapper does

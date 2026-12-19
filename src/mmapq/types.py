@@ -54,7 +54,9 @@ class EntryStatus(enum.IntEnum):
     ARCHIVED = 2
     """The entry was archived and is no longer accessible."""
     ERROR = 3
-    """A mapping timeout or I/O error occurred."""
+    """A mapping timeout or I/O error occurred, or the index is invalid
+    (above 2**56 - 1, which would alias written slots). ``entry_status``
+    does not say which; ``read`` raises ``ValueError`` for an invalid index."""
 
 
 class BatchEntryStatus(enum.IntEnum):
@@ -67,7 +69,9 @@ class BatchEntryStatus(enum.IntEnum):
     ARCHIVED = 2
     """The batch was archived and is no longer accessible."""
     ERROR = 3
-    """A mapping timeout or I/O error occurred."""
+    """A mapping timeout or I/O error occurred, or the index is invalid
+    (above 2**56 - 1, which would alias written slots). ``entry_status``
+    does not say which; ``read`` raises ``ValueError`` for an invalid index."""
 
 
 class ConflictBehavior(enum.IntEnum):
