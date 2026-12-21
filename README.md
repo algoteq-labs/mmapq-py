@@ -1,14 +1,14 @@
 # mmapq
 
-[![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](https://github.com/algoteq-labs/mmapq-py/blob/v0.2.2/LICENSE)
+[![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD_3--Clause-blue.svg)](https://github.com/algoteq-labs/mmapq-py/blob/main/LICENSE)
 
 **Python bindings for [mmapq](https://github.com/algoteq-labs/mmapq)** — a persistent,
 indexed, replayable inter-process queue backed by memory-mapped files. No
 broker, no daemon; the queue is just files.
 
-[Start with the user guide](https://github.com/algoteq-labs/mmapq/blob/v0.2.2/doc/guide/01-concepts.md) for queue layout, reading and recovery.
+[Start with the user guide](https://github.com/algoteq-labs/mmapq/blob/main/doc/guide/01-concepts.md) for queue layout, reading and recovery.
 Run `python examples/restart.py` from this checkout to see
-[ordered and batch recovery](https://github.com/algoteq-labs/mmapq-py/blob/v0.2.2/examples/restart.py)
+[ordered and batch recovery](https://github.com/algoteq-labs/mmapq-py/blob/main/examples/restart.py)
 after a writer dies. Each queue has 256 writer IDs. Closing an appender
 releases its ID. A crash leaves the ID taken until a dead-writer release.
 Reusing an ID rejoins the same lane and can expose earlier staged work.
@@ -29,9 +29,9 @@ capability the whole architecture exists for: **replay is the product.**
 Copy a queue directory from production to a laptop and re-read it from index
 zero — the same operation that drives recovery and replication is also how
 you debug, backtest, and audit. "What did command K do" is a single indexed
-read from a Python script. [The event-sourcing guide](https://github.com/algoteq-labs/mmapq/blob/v0.2.2/doc/guide/event-sourcing.md) in the
+read from a Python script. [The event-sourcing guide](https://github.com/algoteq-labs/mmapq/blob/main/doc/guide/event-sourcing.md) in the
 [mmapq](https://github.com/algoteq-labs/mmapq) repository describes the
-full pattern; [the feature matrix](https://github.com/algoteq-labs/mmapq/blob/v0.2.2/doc/reference/feature-matrix.md) gives exact coverage across C, Rust,
+full pattern; [the feature matrix](https://github.com/algoteq-labs/mmapq/blob/main/doc/reference/feature-matrix.md) gives exact coverage across C, Rust,
 and Python.
 
 ## Quick start
@@ -151,7 +151,7 @@ release_dead_appender_id("/data", "orders", 7)   # True: released, False: was fr
 
 This is the module of the `mmapq-ids` operator tool; it does not check that
 the holder is dead — releasing a live writer's ID corrupts its lane. The
-[restart procedure](https://github.com/algoteq-labs/mmapq/blob/v0.2.2/doc/guide/05-crash-and-restart.md#the---unset-restart-procedure) gives the steps.
+[restart procedure](https://github.com/algoteq-labs/mmapq/blob/main/doc/guide/05-crash-and-restart.md#the---unset-restart-procedure) gives the steps.
 A writer that closed cleanly released its ID.
 
 After a crash the queue keeps every record's framing, not its body: a
@@ -164,9 +164,9 @@ queue only provides the walk: a rejoin never commits anything, and what to
 commit, skip or append again is your code's decision. On a batch lane,
 `join_completed_open_batch()` reports — once — the batch the rejoin
 completed to staged (not committed) after a crash; it reappears in later
-walks unreported. The contract is in [guide chapter 5](https://github.com/algoteq-labs/mmapq/blob/v0.2.2/doc/guide/05-crash-and-restart.md)
+walks unreported. The contract is in [guide chapter 5](https://github.com/algoteq-labs/mmapq/blob/main/doc/guide/05-crash-and-restart.md)
 and an example of a strictly ordered writer's restart at the end of
-[chapter 4](https://github.com/algoteq-labs/mmapq/blob/v0.2.2/doc/guide/04-resequenced-commits.md), both in the mmapq repository.
+[chapter 4](https://github.com/algoteq-labs/mmapq/blob/main/doc/guide/04-resequenced-commits.md), both in the mmapq repository.
 
 ```python
 from mmapq import IndexedQueue
@@ -452,7 +452,7 @@ deleted_count = arch.reclaim_files(files)   # safe even against a concurrent und
 ```
 
 The rest of the contract is in chapter 6 of the mmapq repository's guide
-([guide chapter 6](https://github.com/algoteq-labs/mmapq/blob/v0.2.2/doc/guide/06-archiving-and-reclamation.md)): a snapshot is identified by
+([guide chapter 6](https://github.com/algoteq-labs/mmapq/blob/main/doc/guide/06-archiving-and-reclamation.md)): a snapshot is identified by
 the next index to apply; archive only after the snapshot is durable; on
 start and on `PollResult.ARCHIVED` — which holds the cursor — read
 `start_index()` as S, `move_to_index(S)` (retry from reading
@@ -534,7 +534,7 @@ callback trampoline (C → Python → C dispatch), and throughput on isolated
 cores is about **100,000–200,000 ops/sec**. These two figures were measured
 when the bindings were first written (June 2026, before 0.1.0) and have not
 been re-measured since; the C library's own round trip is a few hundred
-nanoseconds ([guide chapter 8](https://github.com/algoteq-labs/mmapq/blob/v0.2.2/doc/guide/08-performance-and-tuning.md)
+nanoseconds ([guide chapter 8](https://github.com/algoteq-labs/mmapq/blob/main/doc/guide/08-performance-and-tuning.md)
 has current figures), so the interpreter dominates the hot path. This is by
 design and not the point: Python is the consumer and analysis language here,
 not the low-latency producer.
@@ -561,7 +561,7 @@ compatible with upstream tools4j — the formats have diverged). Sharing
 queues with Java is not supported (from 0.2.0 on): Java-written queues are
 refused at open (schema_version 1), both queue types; planned at schema
 2, under the same protocol contract (see the C library's
-[wire format](https://github.com/algoteq-labs/mmapq/blob/v0.2.2/doc/reference/wire-format.md)).
+[wire format](https://github.com/algoteq-labs/mmapq/blob/main/doc/reference/wire-format.md)).
 
 ## Stability
 
@@ -576,7 +576,7 @@ version is refused at open. A version change is always a clean refusal,
 never a silent misread. The feature set is frozen and the API grows only
 for capability already present in the C core. The Python bindings
 expose the producer/consumer and replay surface; some low-level batch
-construction primitives remain C/Rust only (see [the feature matrix](https://github.com/algoteq-labs/mmapq/blob/v0.2.2/doc/reference/feature-matrix.md)).
+construction primitives remain C/Rust only (see [the feature matrix](https://github.com/algoteq-labs/mmapq/blob/main/doc/reference/feature-matrix.md)).
 
 ## Testing
 
@@ -594,7 +594,7 @@ event-sourcing architecture follows
 
 ## License
 
-BSD 3-Clause — see [LICENSE](https://github.com/algoteq-labs/mmapq-py/blob/v0.2.2/LICENSE).
+BSD 3-Clause — see [LICENSE](https://github.com/algoteq-labs/mmapq-py/blob/main/LICENSE).
 
 ## Platform
 
@@ -637,5 +637,5 @@ Ordinary `read()` continues to return owned bytes. Raw FFI access
 and external modification/truncation of committed files remain caller obligations.
 
 Commit publishes data, but does not guarantee power-loss durability. See the
-[C persistence contract](https://github.com/algoteq-labs/mmapq/blob/v0.2.2/doc/reference/persistence-contract.md) for restart,
+[C persistence contract](https://github.com/algoteq-labs/mmapq/blob/main/doc/reference/persistence-contract.md) for restart,
 checkpoint, filesystem, and archival limitations.
