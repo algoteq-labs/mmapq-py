@@ -30,6 +30,21 @@ class Runtime:
 
         The queue and its participants hold a reference to the runtime;
         it will not be finalized while they are alive.
+
+        Every queue in the process that uses it shares one mapping thread.
+        That thread does file I/O while mapping a region and, every few
+        milliseconds while a writer is busy, while keeping the pages ahead
+        of the writer writable. On a disk filesystem either can wait several
+        milliseconds for a journal commit, and the other queues wait with
+        it. The Python package cannot create a separate runtime. A queue
+        that must not share that thread can map synchronously (no runtime
+        passed to the queue), which puts the mapping cost, and any fault
+        after writeback, on the calling thread.
+
+        A wait while mapping a newly extended region can also hold up every
+        other thread of the process that maps or unmaps memory, so a queue
+        that maps synchronously too. Only a separate process rules that
+        out.
         """
         ptr = ffi.new("MmapqRuntime **")
         rc = lib.mmapq_runtime_region_mapper(ptr)
