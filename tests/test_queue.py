@@ -2415,17 +2415,18 @@ class TestSingleCreateConfig(unittest.TestCase):
 
     def test_geometry_written(self):
         # Geometry: region_size=32768, max_file_size=65536 (two regions per
-        # file), async runtime (regions_to_map_ahead=1, so wrapping into a
-        # region premaps the next one). Payload framing: 4-byte length
+        # file), async runtime (regions_to_map_ahead=2, so wrapping into a
+        # region premaps the next two). Payload framing: 4-byte length
         # prefix + data, first position 64 (INITIAL_PAYLOAD_POSITION,
         # header_codec.h) — message i (0-based) sits at 64 + i*1004, and
         # message 99 ends at 100464, so payload regions 0..3 are written
-        # and the wrap into region 3 premaps region 4. Files: payload_0_0
+        # and the wrap into region 3 premaps regions 4 and 5. Files: payload_0_0
         # holds regions 0-1 and is extended to 65536; payload_0_1 holds
-        # regions 2-3, 65536; premapped region 4 opens payload_0_2 and
-        # extends it one region, 32768. Headers for indices 0..99 all sit
+        # regions 2-3, 65536; premapped regions 4 and 5 open payload_0_2 and
+        # extend it to 65536. Headers for indices 0..99 all sit
         # in header region 0 (vertical walk, one 32 KB block); premap of
-        # header region 1 extends header_0 to 65536.
+        # header region 1 extends header_0 to 65536; header region 2 would
+        # be header_1, which only a commit creates.
         q = IndexedQueue.create(
             self.test_dir, "g", archivable=True,
             region_size=32768, max_file_size=65536,
@@ -2446,7 +2447,7 @@ class TestSingleCreateConfig(unittest.TestCase):
         self.assertEqual(
             os.path.getsize(os.path.join(qdir, "payload_0_1")), 65536)
         self.assertEqual(
-            os.path.getsize(os.path.join(qdir, "payload_0_2")), 32768)
+            os.path.getsize(os.path.join(qdir, "payload_0_2")), 65536)
         self.assertEqual(
             os.path.getsize(os.path.join(qdir, "header_0")), 65536)
 
@@ -2580,6 +2581,24 @@ class TestSingleCreateConfig(unittest.TestCase):
         p.close()
         q.close()
         self.assertEqual(seen, [b"payload"])
+
+    def test_every_ring_size_gets_a_map_ahead_that_fits(self):
+        # The C library refuses regions_to_map_ahead over ring_size - 2
+        # (1 for a ring of 2); the binding picks it from ring_size.
+        rt = Runtime.region_mapper()
+        for ring in (2, 4, 8, 16):
+            for cls, kind in ((IndexedQueue, "s"), (IndexedBatchQueue, "b")):
+                q = cls.create(self.test_dir, f"{kind}{ring}",
+                               ring_size=ring, runtime=rt)
+                a = q.create_appender()
+                if kind == "s":
+                    self.assertEqual(a.append(b"x"), 0)
+                else:
+                    with a.start_batch() as b:
+                        b.append(b"x")
+                        self.assertEqual(b.commit(), 0)
+                a.close()
+                q.close()
 
 
 if __name__ == "__main__":

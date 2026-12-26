@@ -52,7 +52,8 @@ class IndexedQueue:
         region_size:    payload region size in bytes (power of two and a
                         multiple of 32 KB, and a multiple of the OS page size
                         — the geometry rule; default 4 MB)
-        ring_size:      number of simultaneously mapped regions (default 4)
+        ring_size:      number of simultaneously mapped regions (default 4); the
+                        runtimes keep 2 of them prepared ahead, 1 in a ring of 2
         max_file_size:  max size of a single payload file (a multiple of
                         region_size, therefore of the 32 KB header block); if
                         None, computed as region_size * 256 (default 1 GB with
@@ -68,7 +69,8 @@ class IndexedQueue:
         elif max_file_size <= 0:
             raise ValueError(
                 f"max_file_size must be positive, got {max_file_size}")
-        regions_to_map_ahead = 1  # match INDEXED_QUEUE_DEFAULT_REGIONS_TO_MAP_AHEAD
+        # INDEXED_QUEUE_DEFAULT_REGIONS_TO_MAP_AHEAD; a ring of 2 takes only 1
+        regions_to_map_ahead = 2 if ring_size > 3 else 1
         wr = require_open(write_runtime._inner) if write_runtime is not None else ffi.NULL
         rr = require_open(read_runtime._inner) if read_runtime is not None else ffi.NULL
         if runtime is not None:
