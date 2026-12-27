@@ -2425,8 +2425,8 @@ class TestSingleCreateConfig(unittest.TestCase):
         # regions 2-3, 65536; premapped regions 4 and 5 open payload_0_2 and
         # extend it to 65536. Headers for indices 0..99 all sit
         # in header region 0 (vertical walk, one 32 KB block); premap of
-        # header region 1 extends header_0 to 65536; header region 2 would
-        # be header_1, which only a commit creates.
+        # header region 1 extends header_0 to 65536, and premap of header
+        # region 2 creates header_1 and extends it to 32768.
         q = IndexedQueue.create(
             self.test_dir, "g", archivable=True,
             region_size=32768, max_file_size=65536,
@@ -2440,8 +2440,10 @@ class TestSingleCreateConfig(unittest.TestCase):
         qdir = os.path.join(self.test_dir, "g")
         self.assertEqual(
             sorted(os.listdir(qdir)),
-            ["appender_id_pool", "appender_meta_0", "header_0",
+            ["appender_id_pool", "appender_meta_0", "header_0", "header_1",
              "meta", "payload_0_0", "payload_0_1", "payload_0_2"])
+        self.assertEqual(
+            os.path.getsize(os.path.join(qdir, "header_1")), 32768)
         self.assertEqual(
             os.path.getsize(os.path.join(qdir, "payload_0_0")), 65536)
         self.assertEqual(
