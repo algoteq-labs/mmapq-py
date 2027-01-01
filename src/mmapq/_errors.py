@@ -33,6 +33,21 @@ class SchemaMismatchError(MmapqError):
     divides its region_size)."""
 
 
+class QueueTimeoutError(MmapqError):
+    """A region was not mapped in time, or a passing condition of the system
+    lasted that long (MMAPQ_ETIMEDOUT, -1). Repeating the call may succeed, but
+    some calls have done a part of their work by then: an append, an import, a
+    copy or an archive. The error code reference says for each call what to do:
+    https://github.com/algoteq-labs/mmapq/blob/main/doc/reference/error-codes.md
+    Before 0.3.0, -1 raised MmapqError."""
+
+
+class QueueIOError(MmapqError):
+    """A queue file or directory cannot be read or written (MMAPQ_EIO, -10):
+    permission denied, a read-only or full filesystem. Fix the cause before you
+    repeat the call. Before 0.3.0, -10 raised MmapqError."""
+
+
 class QueueNotReadyError(MmapqError):
     """The queue metadata is not yet ready (absent, incomplete, or a
     mapping timeout). Transient — retry the same handle later."""
@@ -49,8 +64,22 @@ class MmapOutOfMemoryError(MmapqError):
     """Internal allocation failure (calloc, strdup, etc.). Back off, do not retry hot-loop."""
 
 
+class MessageTooLongError(ValueError):
+    """The message is longer than a region allows, region_size - 4 bytes
+    (MMAPQ_EMSGSIZE, -13). Subclasses ValueError, the class raised for it
+    before 0.3.0."""
+
+
+class OvertakenError(ValueError):
+    """An uncommitted message was committed too late: archiving has passed it
+    (MMAPQ_EOVERTAKEN, -15). Raised once, a second commit of the same offset is
+    a plain ValueError. Append the message again from your own copy; it gets a
+    new index. Subclasses ValueError, the class raised for it before 0.3.0."""
+
+
 class NotArchivableError(ValueError):
-    """archive_up_to_index on a queue that is not archivable (rc=-2).
+    """archive_up_to_index on a queue that is not archivable
+    (MMAPQ_ENOTARCHIVABLE, -14; -2 before 0.3.0).
 
     The queue was created with archivable=False; a queue keeps that setting
     when it is reopened with archivable=True. Subclasses ValueError, the
@@ -97,8 +126,18 @@ class ArchiveOpenError(ValueError):
 
 
 class ArchiveOpenFailedError(MmapqError, ArchiveOpenError):
-    """The queue could not be opened for archiving: MMAPQ_ETIMEDOUT (-1,
-    retryable on the same archiver) or MMAPQ_EIO (-10)."""
+    """The queue could not be opened for archiving. Raised as one of its two
+    subclasses: ArchiveOpenTimeoutError or ArchiveOpenIOError."""
+
+
+class ArchiveOpenTimeoutError(ArchiveOpenFailedError, QueueTimeoutError):
+    """Opening the queue for archiving timed out (MMAPQ_ETIMEDOUT, -1).
+    Retryable on the same archiver."""
+
+
+class ArchiveOpenIOError(ArchiveOpenFailedError, QueueIOError):
+    """A queue file cannot be read (MMAPQ_EIO, -10). Retryable on the same
+    archiver once the cause is fixed."""
 
 
 class ArchiveOpenOutOfMemoryError(MmapOutOfMemoryError, ArchiveOpenError):
@@ -125,8 +164,8 @@ class ArchiveOpenNotReadyError(QueueNotReadyError, ArchiveOpenError):
 
 
 _ARCHIVE_OPEN_ERRORS = {
-    -1: ArchiveOpenFailedError,
-    -10: ArchiveOpenFailedError,
+    -1: ArchiveOpenTimeoutError,
+    -10: ArchiveOpenIOError,
     -9: ArchiveOpenOutOfMemoryError,
     -4: ArchiveOpenCorruptError,
     -5: ArchiveOpenSchemaMismatchError,
@@ -136,9 +175,12 @@ _ARCHIVE_OPEN_ERRORS = {
 
 
 _RC_ERRORS = {
+    -15: OvertakenError,
+    -14: NotArchivableError,
+    -13: MessageTooLongError,
     -12: MmapqError,
     -11: QueueNotReadyError,
-    -10: MmapqError,
+    -10: QueueIOError,
     -9: MmapOutOfMemoryError,
     -8: AppenderIdConflictError,
     -7: QueueFileNotFoundError,
@@ -147,7 +189,7 @@ _RC_ERRORS = {
     -4: QueueCorruptError,
     -3: QueueClosedError,
     -2: ValueError,
-    -1: MmapqError,
+    -1: QueueTimeoutError,
 }
 
 
@@ -170,6 +212,23 @@ def check_rc(rc: int, label: str = "operation") -> int:
         return rc
     exc = _RC_ERRORS.get(rc, MmapqError)
     raise exc(f"{label}: {_c_message(rc)} (rc={rc})")
+
+
+def check_yes(answer: int, last_error: int, label: str) -> bool:
+    """The answer of a C call that returns 1 (yes), or 0 for both "no" and
+    "could not find out": ``last_error``, read right after the call, tells them
+    apart. Raises the exception for it."""
+    if answer == 0:
+        check_rc(last_error, label)
+    return answer != 0
+
+
+def check_index(index: int, last_error: int, label: str) -> int:
+    """The answer of a C call that returns an index, or -1 with ``last_error``
+    set if it failed. -1 without an error is an answer ("no message")."""
+    if index < 0:
+        check_rc(last_error, label)
+    return index
 
 
 def raise_archive_open(rc: int, label: str) -> None:

@@ -14,7 +14,7 @@ from mmapq import IndexedBatchQueue, IndexedQueue, NotArchivableError
 
 NOT_ARCHIVABLE = ("archive_up_to_index: the queue is not archivable — it was created "
                   "with archivable=False, and a queue keeps that setting when it is "
-                  "reopened with archivable=True (rc=-2)")
+                  "reopened with archivable=True (rc=-14)")
 
 
 class TestArchivableMismatch(unittest.TestCase):

@@ -19,7 +19,7 @@ def _destroy_archiver(inner):
 
 _NOT_ARCHIVABLE = ("archive_up_to_index: the queue is not archivable — it was created "
                    "with archivable=False, and a queue keeps that setting when it is "
-                   "reopened with archivable=True (rc=-2)")
+                   "reopened with archivable=True (rc=-14)")
 
 
 _INDEX_MAX = (1 << 56) - 1
@@ -28,29 +28,27 @@ _INDEX_MAX = (1 << 56) - 1
 def _archive_up_to_index(inner, checked_fn, archive_fn, index) -> None:
     """Shared body of both archivers' archive_up_to_index.
 
-    C returns MMAPQ_EINVAL (-2) for an out-of-range index and for a
-    non-archivable queue, and since 0.2.1 the open's own code when the
-    queue cannot be opened. archivable_checked runs the same open first:
+    C returns MMAPQ_EINVAL (-2) for an out-of-range index,
+    MMAPQ_ENOTARCHIVABLE (-14) for a non-archivable queue, and the open's
+    own code when the queue cannot be opened. archivable_checked runs the same open first:
     the meta stays cached once open, so a failure there is exactly the
     open failure and raises an ArchiveOpen* class (also a ValueError, as
     the EINVAL it replaces), while a failure of the archive call itself
     raises the usual class. An out-of-range index goes straight to C, so
-    it is reported first, as before. NotArchivableError replaces C's
-    generic EINVAL text when the queue is not archivable.
+    it is reported first, as before. NotArchivableError gets a text
+    that says how a queue comes to be not archivable.
     """
     try:
         in_range = 0 <= index <= _INDEX_MAX
     except TypeError:
         in_range = False
-    archivable = None
     if in_range:
         out = ffi.new("int *")
         rc = checked_fn(inner, out)
         if rc < 0:
             raise_archive_open(rc, "archive_up_to_index")
-        archivable = bool(out[0])
     rc = archive_fn(inner, index)
-    if rc == -2 and archivable is False:
+    if rc == -14:
         raise NotArchivableError(_NOT_ARCHIVABLE)
     check_rc(rc, "archive_up_to_index")
 
@@ -98,8 +96,9 @@ class IndexedArchiver:
         Raises while the queue's metadata is not determinable yet; the
         call is retryable on this same archiver — do not recreate it. The
         retryable exceptions are FileNotFoundError (MMAPQ_ENOENT),
-        QueueNotReadyError (MMAPQ_ENOTREADY), MmapqError (MMAPQ_ETIMEDOUT or
-        MMAPQ_EIO — for EIO, e.g. permission denied, fix the cause first) and
+        QueueNotReadyError (MMAPQ_ENOTREADY), QueueTimeoutError
+        (MMAPQ_ETIMEDOUT), QueueIOError (MMAPQ_EIO, e.g. permission denied;
+        fix the cause first) and
         MmapOutOfMemoryError (MMAPQ_ENOMEM). Only SchemaMismatchError
         (MMAPQ_ESCHEMA) and QueueCorruptError (MMAPQ_ECORRUPT) are terminal:
         they are raised again on every later call.
@@ -118,6 +117,11 @@ class IndexedArchiver:
         archivable, ValueError if index is out of range, and an
         ArchiveOpenError subclass (also a ValueError) if the queue cannot
         be opened — e.g. ArchiveOpenNotFoundError before it is created.
+
+        After any other error the start index may have moved already, so
+        keep the snapshot for ``index`` and read the start index again. If
+        it moved, repeating the call does nothing; the next archive further
+        on makes the files reclaimable.
         """
         _archive_up_to_index(require_open(self._inner),
                              lib.mmapq_indexed_archiver_archivable_checked,
@@ -135,7 +139,7 @@ class IndexedArchiver:
         is harmless, because the listing already reflects it
         (see doc/design/archiving-design.md).
 
-        A lock or directory scan failure raises MmapqError (MMAPQ_EIO).
+        A lock or directory scan failure raises QueueIOError (MMAPQ_EIO).
         Correct the cause and retry on this archiver. The listing matches
         directory entry names without validating symlink targets.
         """
@@ -236,8 +240,9 @@ class IndexedBatchArchiver:
         Raises while the queue's metadata is not determinable yet; the
         call is retryable on this same archiver — do not recreate it. The
         retryable exceptions are FileNotFoundError (MMAPQ_ENOENT),
-        QueueNotReadyError (MMAPQ_ENOTREADY), MmapqError (MMAPQ_ETIMEDOUT or
-        MMAPQ_EIO — for EIO, e.g. permission denied, fix the cause first) and
+        QueueNotReadyError (MMAPQ_ENOTREADY), QueueTimeoutError
+        (MMAPQ_ETIMEDOUT), QueueIOError (MMAPQ_EIO, e.g. permission denied;
+        fix the cause first) and
         MmapOutOfMemoryError (MMAPQ_ENOMEM). Only SchemaMismatchError
         (MMAPQ_ESCHEMA) and QueueCorruptError (MMAPQ_ECORRUPT) are terminal:
         they are raised again on every later call.
@@ -255,6 +260,11 @@ class IndexedBatchArchiver:
         archivable, ValueError if index is out of range, and an
         ArchiveOpenError subclass (also a ValueError) if the queue cannot
         be opened — e.g. ArchiveOpenNotFoundError before it is created.
+
+        After any other error the start index may have moved already, so
+        keep the snapshot for ``index`` and read the start index again. If
+        it moved, repeating the call does nothing; the next archive further
+        on makes the files reclaimable.
         """
         _archive_up_to_index(require_open(self._inner),
                              lib.mmapq_indexed_batch_archiver_archivable_checked,
@@ -263,7 +273,7 @@ class IndexedBatchArchiver:
     def archivable_files(self) -> list[str]:
         """Return paths to files fully covered by the archive boundary (the complete listing).
 
-        A lock or directory scan failure raises MmapqError (MMAPQ_EIO).
+        A lock or directory scan failure raises QueueIOError (MMAPQ_EIO).
         Correct the cause and retry on this archiver. The listing matches
         directory entry names without validating symlink targets.
         """

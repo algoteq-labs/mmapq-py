@@ -228,8 +228,8 @@ by construction and never drifts independently.
 
 | Return code | Exception type |
 |---|---:|
-| `MMAPQ_ETIMEDOUT` (-1) | `MmapqError` |
-| `MMAPQ_EINVAL` (-2) | `ValueError` (`NotArchivableError`, a `ValueError`, from `archive_up_to_index` on a queue that is not archivable) |
+| `MMAPQ_ETIMEDOUT` (-1) | `QueueTimeoutError` |
+| `MMAPQ_EINVAL` (-2) | `ValueError` |
 | `MMAPQ_ECLOSED` (-3) | `QueueClosedError` |
 | `MMAPQ_ECORRUPT` (-4) | `QueueCorruptError` |
 | `MMAPQ_ESCHEMA` (-5) | `SchemaMismatchError` |
@@ -237,13 +237,24 @@ by construction and never drifts independently.
 | `MMAPQ_ENOENT` (-7) | `QueueFileNotFoundError` (also a `FileNotFoundError`) |
 | `MMAPQ_EIDCONFLICT` (-8) | `AppenderIdConflictError` |
 | `MMAPQ_ENOMEM` (-9) | `MmapOutOfMemoryError` |
-| `MMAPQ_EIO` (-10) | `MmapqError` (permission, path or filesystem problem — fix the cause) |
+| `MMAPQ_EIO` (-10) | `QueueIOError` (permission, path or filesystem problem — fix the cause) |
 | `MMAPQ_ENOTREADY` (-11) | `QueueNotReadyError` |
+| `MMAPQ_ECALLBACK` (-12) | `MmapqError` |
+| `MMAPQ_EMSGSIZE` (-13) | `MessageTooLongError` (a `ValueError`) |
+| `MMAPQ_ENOTARCHIVABLE` (-14) | `NotArchivableError` (a `ValueError`) |
+| `MMAPQ_EOVERTAKEN` (-15) | `OvertakenError` (a `ValueError`; append the message again) |
+
+Each class is a subclass of the one that was raised before 0.3.0, so existing
+`except` lines keep working. Moving a poller, `start_index`, `last_index` and
+`exists` raise these too: a queue that cannot be read is never reported as an
+empty one. What to do after each error is in the
+[error code reference](https://github.com/algoteq-labs/mmapq/blob/main/doc/reference/error-codes.md).
 
 `archive_up_to_index` raises an `ArchiveOpenError` subclass when it cannot
 open the queue (for example before the queue is created). Each is also the
 class in the table above and a `ValueError` (the call raised `ValueError`
-for these cases before 0.2.1): `ArchiveOpenFailedError` (-1, -10),
+for these cases before 0.2.1): `ArchiveOpenTimeoutError` (-1) and
+`ArchiveOpenIOError` (-10), both an `ArchiveOpenFailedError`,
 `ArchiveOpenOutOfMemoryError` (-9), `ArchiveOpenCorruptError` (-4),
 `ArchiveOpenSchemaMismatchError` (-5), `ArchiveOpenNotFoundError` (-7),
 `ArchiveOpenNotReadyError` (-11).
@@ -312,9 +323,14 @@ from mmapq import (
     SchemaMismatchError,    # Schema/type mismatch
     QueueExistsError,       # Destination already exists
     QueueFileNotFoundError, # Queue file/directory missing (also FileNotFoundError)
+    QueueTimeoutError,      # Mapping timeout (repeat the call)
+    QueueIOError,           # A queue file cannot be read or written (fix the cause)
     NotArchivableError,     # Archiving a queue that is not archivable (also ValueError)
+    MessageTooLongError,    # Longer than region_size - 4 bytes (also ValueError)
+    OvertakenError,         # Committed after archiving passed it (also ValueError)
     ArchiveOpenError,       # archive_up_to_index could not open the queue (also ValueError)
-    ArchiveOpenFailedError, ArchiveOpenOutOfMemoryError, ArchiveOpenCorruptError,
+    ArchiveOpenFailedError, ArchiveOpenTimeoutError, ArchiveOpenIOError,
+    ArchiveOpenOutOfMemoryError, ArchiveOpenCorruptError,
     ArchiveOpenSchemaMismatchError, ArchiveOpenNotFoundError, ArchiveOpenNotReadyError,
     AppenderIdConflictError,# Appender ID conflict
     MmapOutOfMemoryError,   # Allocation failure
@@ -428,10 +444,9 @@ entries become inaccessible and their backing files can be safely deleted.
 The setting takes effect only if this handle creates the queue's first
 appender (see `create` above); an archiving process can check
 `arch.archivable()` first. It raises a retryable `FileNotFoundError`,
-`QueueNotReadyError` or `MmapqError` until the queue's first appender has
-written its files — retry on the same archiver. `MmapOutOfMemoryError` and
-an `MmapqError` for `MMAPQ_EIO` (for example permission denied; fix the
-cause first) are retryable on the same archiver too; only
+`QueueNotReadyError` or `QueueTimeoutError` until the queue's first appender
+has written its files — retry on the same archiver. `MmapOutOfMemoryError` and
+`QueueIOError` (for example permission denied; fix the cause first) are retryable on the same archiver too; only
 `SchemaMismatchError` and `QueueCorruptError` are final:
 
 Files are reclaimed whole, so freed space comes in `max_file_size` steps:
@@ -456,7 +471,8 @@ The rest of the contract is in chapter 6 of the mmapq repository's guide
 the next index to apply; archive only after the snapshot is durable; on
 start and on `PollResult.ARCHIVED` — which holds the cursor — read
 `start_index()` as S, `move_to_index(S)` (retry from reading
-`start_index()` if it returns `False`), then load snapshot S. Size
+`start_index()` if it returns `False`), then load snapshot S. If either call
+raises, do not load anything: repeat it. Size
 `max_file_size` to the retention you want. Chapter 6 also has the
 snapshotter and consumer loop written out in Python.
 

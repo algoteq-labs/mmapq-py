@@ -35,8 +35,8 @@ class IndexedAppender:
 
         The message is committed atomically — visible to pollers immediately.
         Returns the committed index.
-        Raises ValueError if the message is empty or exceeds
-        ``region_size - 4`` bytes.
+        Raises ValueError if the message is empty, and MessageTooLongError
+        (a ValueError) if it exceeds ``region_size - 4`` bytes.
         """
         require_open(self._inner)
         if not 0 < len(data) <= 0x7fffffff:
@@ -52,8 +52,8 @@ class IndexedAppender:
         publishes it. After a crash only the lane's owner, rejoining the
         same lane, can find it again (uncommitted()).
         Returns the payload offset (for later use with commit()).
-        Raises ValueError if the message is empty or exceeds
-        ``region_size - 4`` bytes.
+        Raises ValueError if the message is empty, and MessageTooLongError
+        (a ValueError) if it exceeds ``region_size - 4`` bytes.
         """
         require_open(self._inner)
         if not 0 < len(data) <= 0x7fffffff:
@@ -69,6 +69,9 @@ class IndexedAppender:
         publishes it. After a crash only the lane's owner, rejoining the
         same lane, can find it again (uncommitted()).
         Returns the committed index.
+        Raises OvertakenError (a ValueError) if archiving has passed the
+        payload: append it again from your own copy. Raises ValueError if
+        the offset is not outstanding, for example already committed.
         """
         rc = lib.mmapq_indexed_appender_commit(require_open(self._inner), payload_offset)
         return check_rc(rc, "commit")
@@ -86,7 +89,7 @@ class IndexedAppender:
         exclusively lent to the walk, by contract). Commit found offsets
         with ``commit()`` — any subset, any order, same session or after
         rejoin; not committing = skip; an offset archiving has overtaken
-        raises ValueError. Archiving may remove messages the walk has not
+        raises OvertakenError. Archiving may remove messages the walk has not
         yielded, even after an undo; discarded tails reappear in recovery.
         Raises QueueCorruptError on a zero archive line — a corrupt
         appender meta (pre-0.2.0 queues are refused at open with

@@ -10,7 +10,9 @@ from typing import Optional
 from . import _cffi as _cffi_mod
 from ._borrowed_buffer import make_view
 from ._cdata import require_cdata, require_open
-from ._errors import ArchivedError, MmapqError, QueueClosedError, QueueCorruptError, check_rc
+from ._errors import (
+    ArchivedError, MmapqError, QueueClosedError, QueueCorruptError, check_index, check_rc,
+)
 from .types import BatchEntryStatus
 from .types import EntryStatus  # noqa: F401  (re-exported for compatibility)
 
@@ -156,20 +158,25 @@ class IndexedReader:
     def last_index(self) -> int:
         """Highest committed index found.
 
-        A fresh reader returns -1 if there is no committed entry at or
-        above start_index() (including after full archiving) or discovery
-        fails. A reused reader can retain an index below the current start.
-        Check read() for availability and errors. This wrapper does not
-        expose C's last_error.
+        -1 if there is no committed entry at or above start_index(): the queue
+        is empty, does not exist yet, or is fully archived. A reused reader
+        can retain an index below the current start, so check what read()
+        returns. If the queue cannot be read, this raises the exception for
+        the cause (QueueTimeoutError, QueueIOError, ...).
         """
         self._check_open()
-        return lib.mmapq_indexed_reader_last_index(self._inner)
+        index = lib.mmapq_indexed_reader_last_index(self._inner)
+        return check_index(index, lib.mmapq_indexed_reader_last_error(self._inner), "last_index")
 
     @_reader_operation
     def start_index(self) -> int:
-        """Lowest readable index (may be nonzero at creation)."""
+        """Lowest readable index (may be nonzero at creation); 0 for a queue
+        that does not exist yet. If the queue cannot be read, this raises the
+        exception for the cause. Do not take that for a new queue.
+        """
         self._check_open()
-        return lib.mmapq_indexed_reader_start_index(self._inner)
+        index = lib.mmapq_indexed_reader_start_index(self._inner)
+        return check_index(index, lib.mmapq_indexed_reader_last_error(self._inner), "start_index")
 
     @_reader_operation
     def close(self) -> None:
@@ -332,21 +339,26 @@ class IndexedBatchReader:
         return self._ctx.appender_id
 
     def last_index(self) -> int:
-        """Highest committed batch index found.
+        """Highest committed index found.
 
-        A fresh reader returns -1 if there is no committed entry at or
-        above start_index() (including after full archiving) or discovery
-        fails. A reused reader can retain an index below the current start.
-        Check read() for availability and errors. This wrapper does not
-        expose C's last_error.
+        -1 if there is no committed batch at or above start_index(): the queue
+        is empty, does not exist yet, or is fully archived. A reused reader
+        can retain an index below the current start, so check what read()
+        returns. If the queue cannot be read, this raises the exception for
+        the cause (QueueTimeoutError, QueueIOError, ...).
         """
         self._check_open()
-        return lib.mmapq_indexed_batch_reader_last_index(self._inner)
+        index = lib.mmapq_indexed_batch_reader_last_index(self._inner)
+        return check_index(index, lib.mmapq_indexed_batch_reader_last_error(self._inner), "last_index")
 
     def start_index(self) -> int:
-        """First unarchived batch index (lowest readable)."""
+        """Lowest readable index (may be nonzero at creation); 0 for a queue
+        that does not exist yet. If the queue cannot be read, this raises the
+        exception for the cause. Do not take that for a new queue.
+        """
         self._check_open()
-        return lib.mmapq_indexed_batch_reader_start_index(self._inner)
+        index = lib.mmapq_indexed_batch_reader_start_index(self._inner)
+        return check_index(index, lib.mmapq_indexed_batch_reader_last_error(self._inner), "start_index")
 
     def close(self) -> None:
         """Close the batch reader. Idempotent."""

@@ -75,7 +75,7 @@ class TestReadPermErrors(unittest.TestCase):
             self._assert_eio_at_once(lambda: self._drain(p, seen))
             self.assertEqual(seen, list(range(HDR_SI, 32768)))
             self._assert_eio_at_once(lambda: r.read(32770))
-            self.assertEqual(r.last_index(), -1)
+            self._assert_eio_at_once(r.last_index)
             self._unblock(blocked)
             self.assertEqual(self._drain(p, seen), PollResult.END_OF_STREAM)
             self.assertEqual(seen, list(range(HDR_SI, HDR_SI + 20)))

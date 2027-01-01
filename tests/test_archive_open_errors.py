@@ -33,7 +33,8 @@ from mmapq import (
 from mmapq._errors import raise_archive_open
 
 CLASSES = {
-    "ArchiveOpenFailedError": (ArchiveOpenFailedError, MmapqError, (-1, -10)),
+    "ArchiveOpenTimeoutError": (mmapq.ArchiveOpenTimeoutError, mmapq.QueueTimeoutError, (-1,)),
+    "ArchiveOpenIOError": (mmapq.ArchiveOpenIOError, mmapq.QueueIOError, (-10,)),
     "ArchiveOpenOutOfMemoryError": (ArchiveOpenOutOfMemoryError, MmapOutOfMemoryError, (-9,)),
     "ArchiveOpenCorruptError": (ArchiveOpenCorruptError, QueueCorruptError, (-4,)),
     "ArchiveOpenSchemaMismatchError": (ArchiveOpenSchemaMismatchError, SchemaMismatchError, (-5,)),
@@ -44,7 +45,7 @@ CLASSES = {
 
 class TestArchiveOpenClasses(unittest.TestCase):
     def test_exported(self):
-        for name in ["ArchiveOpenError", *CLASSES]:
+        for name in ["ArchiveOpenError", "ArchiveOpenFailedError", *CLASSES]:
             self.assertIn(name, mmapq.__all__)
         self.assertTrue(issubclass(ArchiveOpenError, ValueError))
 
@@ -60,6 +61,10 @@ class TestArchiveOpenClasses(unittest.TestCase):
                         raise_archive_open(rc, "archive_up_to_index")
                     self.assertIs(type(cm.exception), cls)
                     self.assertTrue(str(cm.exception).endswith(f"(rc={rc})"))
+
+    def test_timeout_and_io_error_are_still_the_one_class_they_were(self):
+        for cls in (mmapq.ArchiveOpenTimeoutError, mmapq.ArchiveOpenIOError):
+            self.assertTrue(issubclass(cls, ArchiveOpenFailedError))
 
     def test_not_found_is_still_a_file_not_found_error(self):
         self.assertTrue(issubclass(ArchiveOpenNotFoundError, FileNotFoundError))

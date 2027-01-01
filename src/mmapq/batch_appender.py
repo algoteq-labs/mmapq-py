@@ -42,7 +42,8 @@ class BatchWriter:
         """Append a message to the in-progress batch.
 
         Returns the zero-based message index within the batch.
-        Raises ValueError if data is empty or exceeds region_size.
+        Raises ValueError if data is empty, and MessageTooLongError (a
+        ValueError) if it exceeds ``region_size - 4`` bytes.
         """
         self._check_open()
         if not 0 < len(data) <= 0x7fffffff:
@@ -56,7 +57,7 @@ class BatchWriter:
 
         The iterator must be positioned before or at the first un-copied
         message. Returns the number of messages appended.
-        Raises ValueError if a message exceeds the destination queue's
+        Raises MessageTooLongError if a message exceeds the destination queue's
         region_size — the batch is partially populated and must be
         discarded, not committed.
 
@@ -165,8 +166,9 @@ class IndexedBatchAppender:
         ``uncommitted_batches()`` — any subset, any order, same session or
         after rejoin. Returns the committed batch index. Raises ValueError
         if the offset is not outstanding (never staged by this incarnation,
-        already committed, a discarded batch, above the last started batch)
-        or has been overtaken by archiving.
+        already committed, a discarded batch, above the last started batch),
+        and OvertakenError (a ValueError) if archiving has passed it: append
+        the batch again from your own copy.
         """
         rc = lib.mmapq_indexed_batch_appender_commit_batch(
             require_open(self._inner), offset)

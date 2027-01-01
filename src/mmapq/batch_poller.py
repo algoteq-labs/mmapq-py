@@ -21,7 +21,7 @@ from ._cdata import require_cdata, require_open
 ffi = _cffi_mod.ffi
 lib = _cffi_mod.lib
 from .types import NextMove, PollResult
-from ._errors import MmapqError, QueueCorruptError, check_rc
+from ._errors import MmapqError, QueueCorruptError, check_index, check_rc, check_yes
 
 
 def iter_batch_messages(ctx: "CData") -> list[bytes]:
@@ -127,46 +127,71 @@ class IndexedBatchPoller:
             self._current_handler = None
 
     def move_to_index(self, index: int) -> bool:
-        """Move the cursor to batch ``index``; return whether it moved.
+        """Move the cursor to ``index``; return whether it moved.
 
-        ``True`` if ``start_index() <= index <= last committed batch + 1``
+        ``True`` if ``start_index() <= index <= last committed index + 1``
         (one past the end is valid: the next poll waits for that batch).
         ``False`` if ``index`` is archived (below ``start_index()``), further
         ahead than one past the end, or outside ``[0, 2**56 - 1]``. On
-        ``False`` the cursor does not move. A mapping timeout is not
-        reported: the header read treats a slot it cannot map as unwritten,
-        so the call returns ``False`` (except for ``index == start_index()``
-        or the current cursor, which need no read). Raises
+        ``False`` the cursor does not move. If ``index`` itself cannot be read
+        but the batch before it can, the position is valid and the next poll
+        raises the error.
+
+        A queue that does not exist yet is empty, so moving to index 0
+        succeeds. The position holds: if batches are written and archived before
+        the first poll, that poll returns ``PollResult.ARCHIVED``.
+
+        If the queue cannot be read, this raises the exception for the cause
+        (``QueueTimeoutError``, ``QueueIOError``, ...) and the cursor stays where
+        it was. Do not poll as if it had moved; repeat the call. Raises
         ``QueueClosedError`` if the poller is closed.
         """
-        return bool(lib.mmapq_indexed_batch_poller_move_to_index(require_open(self._inner), index))
+        inner = require_open(self._inner)
+        answer = lib.mmapq_indexed_batch_poller_move_to_index(inner, index)
+        return check_yes(answer, lib.mmapq_indexed_batch_poller_last_error(inner), "move_to_index")
 
     def move_to_end(self) -> bool:
         """Move the cursor to one past the last committed batch.
 
         After this, ``poll()`` returns ``PollResult.END_OF_STREAM`` until a
-        new batch is committed. Returns ``True``. A mapping timeout is not
-        reported and can stop it short of the true end (see
-        ``move_to_index``). Raises ``QueueClosedError`` if the poller is
-        closed.
+        new batch is committed. Returns ``True``.
+
+        If the queue cannot be read, this raises the exception for the cause
+        (``QueueTimeoutError``, ``QueueIOError``, ...) and the cursor stays where
+        it was. Do not poll as if it had moved; repeat the call. Raises
+        ``QueueClosedError`` if the poller is closed.
         """
-        return bool(lib.mmapq_indexed_batch_poller_move_to_end(require_open(self._inner)))
+        inner = require_open(self._inner)
+        answer = lib.mmapq_indexed_batch_poller_move_to_end(inner)
+        return check_yes(answer, lib.mmapq_indexed_batch_poller_last_error(inner), "move_to_end")
 
     def move_to_last_existing_batch(self) -> bool:
-        """Move the cursor to the last committed batch (not past it, as
-        ``move_to_end`` does). Returns ``True`` if one exists, ``False`` if
-        the queue is empty (the cursor does not move). A mapping timeout is
-        not reported (see ``move_to_index``). Raises ``QueueClosedError`` if
-        the poller is closed.
+        """Move the cursor to the last committed batch.
+
+        Returns ``True`` if one exists, ``False`` if the queue is empty (the
+        cursor does not move).
+
+        If the queue cannot be read, this raises the exception for the cause
+        (``QueueTimeoutError``, ``QueueIOError``, ...) and the cursor stays where
+        it was. Do not poll as if it had moved; repeat the call. Raises
+        ``QueueClosedError`` if the poller is closed.
         """
-        return bool(lib.mmapq_indexed_batch_poller_move_to_last_existing_batch(require_open(self._inner)))
+        inner = require_open(self._inner)
+        answer = lib.mmapq_indexed_batch_poller_move_to_last_existing_batch(inner)
+        return check_yes(answer, lib.mmapq_indexed_batch_poller_last_error(inner), "move_to_last_existing_batch")
 
     def move_to_start(self) -> bool:
         """Move the cursor to the earliest unarchived batch,
-        ``start_index()``. Returns ``True``. Raises ``QueueClosedError`` if
-        the poller is closed.
+        ``start_index()``. Returns ``True``.
+
+        If the queue cannot be read, this raises the exception for the cause
+        (``QueueTimeoutError``, ``QueueIOError``, ...) and the cursor stays where
+        it was. Do not poll as if it had moved; repeat the call. Raises
+        ``QueueClosedError`` if the poller is closed.
         """
-        return bool(lib.mmapq_indexed_batch_poller_move_to_start(require_open(self._inner)))
+        inner = require_open(self._inner)
+        answer = lib.mmapq_indexed_batch_poller_move_to_start(inner)
+        return check_yes(answer, lib.mmapq_indexed_batch_poller_last_error(inner), "move_to_start")
 
     def current_batch_index(self) -> int:
         """The batch index the next poll will read.
@@ -180,21 +205,30 @@ class IndexedBatchPoller:
         return lib.mmapq_indexed_batch_poller_current_batch_index(require_open(self._inner))
 
     def start_index(self) -> int:
-        """The lowest readable batch index: batches below it are archived.
+        """The lowest readable index: batches below it are archived.
 
-        It is 0 for a new queue, can be non-zero from creation (a
-        ``start_index`` argument, or a preserving transfer), and on an
-        archivable queue it rises as archiving passes batches. Raises
-        ``QueueClosedError`` if the poller is closed.
+        It is 0 for a new queue and for one that does not exist yet, can be
+        non-zero from creation (a ``start_index`` argument, or a preserving
+        transfer), and on an archivable queue it rises as archiving passes
+        batches.
+
+        If the queue cannot be read, this raises the exception for the cause.
+        Do not take that for a new queue. Raises ``QueueClosedError`` if the
+        poller is closed.
         """
-        return lib.mmapq_indexed_batch_poller_start_index(require_open(self._inner))
+        inner = require_open(self._inner)
+        answer = lib.mmapq_indexed_batch_poller_start_index(inner)
+        return check_index(answer, lib.mmapq_indexed_batch_poller_last_error(inner), "start_index")
 
     def exists(self, batch_index: int) -> bool:
-        """Whether a committed batch exists at ``batch_index`` (``False``
-        outside ``[0, 2**56 - 1]``). Does not move the cursor. Raises
+        """Whether a committed batch exists at the index (``False`` outside
+        ``[0, 2**56 - 1]``). Does not move the cursor. If the batch cannot be
+        read, this raises the exception for the cause. Raises
         ``QueueClosedError`` if the poller is closed.
         """
-        return bool(lib.mmapq_indexed_batch_poller_exists(require_open(self._inner), batch_index))
+        inner = require_open(self._inner)
+        answer = lib.mmapq_indexed_batch_poller_exists(inner, batch_index)
+        return check_yes(answer, lib.mmapq_indexed_batch_poller_last_error(inner), "exists")
 
     def close(self):
         if self._current_handler is not None:

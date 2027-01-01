@@ -14,7 +14,7 @@ from ._cdata import require_cdata, require_open
 ffi = _cffi_mod.ffi
 lib = _cffi_mod.lib
 from .types import NextMove, PollResult
-from ._errors import MmapqError, QueueCorruptError, check_rc
+from ._errors import MmapqError, QueueCorruptError, check_index, check_rc, check_yes
 
 
 def _destroy_poller(inner):
@@ -94,41 +94,65 @@ class IndexedPoller:
         (one past the end is valid: the next poll waits for that message).
         ``False`` if ``index`` is archived (below ``start_index()``), further
         ahead than one past the end, or outside ``[0, 2**56 - 1]``. On
-        ``False`` the cursor does not move. A mapping timeout is not
-        reported: the header read treats a slot it cannot map as unwritten,
-        so the call returns ``False`` (except for ``index == start_index()``,
-        which needs no read). Raises ``QueueClosedError`` if the poller is
-        closed.
+        ``False`` the cursor does not move. If ``index`` itself cannot be read
+        but the message before it can, the position is valid and the next poll
+        raises the error.
+
+        A queue that does not exist yet is empty, so moving to index 0
+        succeeds. The position holds: if messages are written and archived before
+        the first poll, that poll returns ``PollResult.ARCHIVED``.
+
+        If the queue cannot be read, this raises the exception for the cause
+        (``QueueTimeoutError``, ``QueueIOError``, ...) and the cursor stays where
+        it was. Do not poll as if it had moved; repeat the call. Raises
+        ``QueueClosedError`` if the poller is closed.
         """
-        return bool(lib.mmapq_indexed_poller_move_to_index(require_open(self._inner), index))
+        inner = require_open(self._inner)
+        answer = lib.mmapq_indexed_poller_move_to_index(inner, index)
+        return check_yes(answer, lib.mmapq_indexed_poller_last_error(inner), "move_to_index")
 
     def move_to_end(self) -> bool:
         """Move the cursor to one past the last committed message.
 
         After this, ``poll()`` returns ``PollResult.END_OF_STREAM`` until a
-        new message is committed. Returns ``True``. A mapping timeout is not
-        reported and can stop it short of the true end (see
-        ``move_to_index``). Raises ``QueueClosedError`` if the poller is
-        closed.
+        new message is committed. Returns ``True``.
+
+        If the queue cannot be read, this raises the exception for the cause
+        (``QueueTimeoutError``, ``QueueIOError``, ...) and the cursor stays where
+        it was. Do not poll as if it had moved; repeat the call. Raises
+        ``QueueClosedError`` if the poller is closed.
         """
-        return bool(lib.mmapq_indexed_poller_move_to_end(require_open(self._inner)))
+        inner = require_open(self._inner)
+        answer = lib.mmapq_indexed_poller_move_to_end(inner)
+        return check_yes(answer, lib.mmapq_indexed_poller_last_error(inner), "move_to_end")
 
     def move_to_last(self) -> bool:
         """Move the cursor to the last committed message.
 
         Returns ``True`` if one exists, ``False`` if the queue is empty (the
-        cursor does not move). A mapping timeout is not reported (see
-        ``move_to_index``). Raises ``QueueClosedError`` if the poller is
-        closed.
+        cursor does not move).
+
+        If the queue cannot be read, this raises the exception for the cause
+        (``QueueTimeoutError``, ``QueueIOError``, ...) and the cursor stays where
+        it was. Do not poll as if it had moved; repeat the call. Raises
+        ``QueueClosedError`` if the poller is closed.
         """
-        return bool(lib.mmapq_indexed_poller_move_to_last(require_open(self._inner)))
+        inner = require_open(self._inner)
+        answer = lib.mmapq_indexed_poller_move_to_last(inner)
+        return check_yes(answer, lib.mmapq_indexed_poller_last_error(inner), "move_to_last")
 
     def move_to_start(self) -> bool:
         """Move the cursor to the earliest unarchived message,
-        ``start_index()``. Returns ``True``. Raises ``QueueClosedError`` if
-        the poller is closed.
+        ``start_index()``. Returns ``True``.
+
+        If the queue cannot be read, this raises the exception for the cause
+        (``QueueTimeoutError``, ``QueueIOError``, ...) and the cursor stays where
+        it was. Do not poll as if it had moved; repeat the call. Raises
+        ``QueueClosedError`` if the poller is closed.
         """
-        return bool(lib.mmapq_indexed_poller_move_to_start(require_open(self._inner)))
+        inner = require_open(self._inner)
+        answer = lib.mmapq_indexed_poller_move_to_start(inner)
+        return check_yes(answer, lib.mmapq_indexed_poller_last_error(inner), "move_to_start")
 
     def current_index(self) -> int:
         """The index the next poll will read.
@@ -148,19 +172,28 @@ class IndexedPoller:
     def start_index(self) -> int:
         """The lowest readable index: messages below it are archived.
 
-        It is 0 for a new queue, can be non-zero from creation (a
-        ``start_index`` argument, or a preserving transfer), and on an
-        archivable queue it rises as archiving passes messages. Raises
-        ``QueueClosedError`` if the poller is closed.
+        It is 0 for a new queue and for one that does not exist yet, can be
+        non-zero from creation (a ``start_index`` argument, or a preserving
+        transfer), and on an archivable queue it rises as archiving passes
+        messages.
+
+        If the queue cannot be read, this raises the exception for the cause.
+        Do not take that for a new queue. Raises ``QueueClosedError`` if the
+        poller is closed.
         """
-        return lib.mmapq_indexed_poller_start_index(require_open(self._inner))
+        inner = require_open(self._inner)
+        answer = lib.mmapq_indexed_poller_start_index(inner)
+        return check_index(answer, lib.mmapq_indexed_poller_last_error(inner), "start_index")
 
     def exists(self, index: int) -> bool:
-        """Whether a committed message exists at ``index`` (``False``
-        outside ``[0, 2**56 - 1]``). Does not move the cursor. Raises
+        """Whether a committed message exists at the index (``False`` outside
+        ``[0, 2**56 - 1]``). Does not move the cursor. If the message cannot be
+        read, this raises the exception for the cause. Raises
         ``QueueClosedError`` if the poller is closed.
         """
-        return bool(lib.mmapq_indexed_poller_exists(require_open(self._inner), index))
+        inner = require_open(self._inner)
+        answer = lib.mmapq_indexed_poller_exists(inner, index)
+        return check_yes(answer, lib.mmapq_indexed_poller_last_error(inner), "exists")
 
     def close(self):
         if self._current_handler is not None:
